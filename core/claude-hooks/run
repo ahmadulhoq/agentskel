@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# agentskel hook dispatcher (v1.69.1, BL-015).
+#
+# Every hook entry in every tool config invokes this, not the hook directly:
+#
+#   d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && exit 2; \
+#     d=${d%/*}; d=${d:-/}; done; cd "$d" && exec .claude/hooks/run <hook> "$@"
+#
+# Why the finder lives in the config and the rest lives here: a tool runs its
+# hook command from the SESSION'S CURRENT FOLDER, so the config string is the
+# one part that cannot assume where it is. It walks up to the project root
+# using shell builtins only — no git, no forks, no environment variable — then
+# cd's there and hands over. Everything after that point can be written once,
+# here, instead of 31 times across six JSON files.
+#
+# That `cd` is the half that is easy to miss. Resolving only the script's PATH
+# makes the hook runnable from a subfolder but leaves it reading the WRONG
+# repository: stop-verify would call a dirty .memory/ worktree "uncommitted
+# project files" and block every stop, and `[ -d .memory ]` is false from any
+# subfolder, so the memory check would silently pass. The hooks are written to
+# run at the project root; this guarantees they do.
+#
+# Why walk up rather than ask git: `git rev-parse` answers the wrong thing
+# inside a nested repository (a submodule or a vendored clone resolves to
+# ITSELF, so the hook is not found and the command runs unchecked), and it
+# answers nothing at all when git refuses the directory over `safe.directory`
+# or predates --path-format. The walk-up has none of those failure modes.
+#
+# Not found anywhere up the tree: the finder in the config exits 2, which
+# blocks. A missing guard must never mean an allowed command. The one
+# exception is the Stop hook, whose config entry exits 0 instead — a Stop hook
+# that exits 2 refuses to let the session finish, and a guard that cannot be
+# found must not strand the user.
+set -uo pipefail
+
+HOOK=${1:-}
+[ -n "$HOOK" ] && shift
+
+# Anything but a bare filename is a caller bug, and resolving it could reach
+# outside the hooks folder.
+case $HOOK in
+    "" | */* | .* )
+        echo "agentskel: hook dispatcher called with an invalid hook name: '${HOOK}'" >&2
+        exit 2
+        ;;
+esac
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TARGET="$DIR/$HOOK"
+
+if [ ! -x "$TARGET" ]; then
+    echo "agentskel: hook '$HOOK' is missing or not executable at $TARGET" >&2
+    # stop-verify is the one hook that must not strand the session when it
+    # cannot run. Every other hook is a guard: absent means block.
+    case $HOOK in
+        stop-verify.sh) exit 0 ;;
+        *)              exit 2 ;;
+    esac
+fi
+
+exec "$TARGET" "$@"

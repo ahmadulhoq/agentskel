@@ -3,25 +3,25 @@
   "hooks": {
     "pre_run_command": [
       {
-        "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.windsurf/hooks/pre-bash-safety.sh"
+        "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .windsurf/hooks/run pre-bash-safety.sh"
       },
       {
-        "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.windsurf/hooks/pre-commit-check.sh",
+        "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .windsurf/hooks/run pre-commit-check.sh",
         "matcher": "git.*commit"
       },
       {
-        "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.windsurf/hooks/pre-memory-push.sh",
+        "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .windsurf/hooks/run pre-memory-push.sh",
         "matcher": "git[[:space:]].*push.*ai-memory"
       }
     ],
     "pre_write_code": [
       {
-        "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.windsurf/hooks/pre-edit-check.sh"
+        "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .windsurf/hooks/run pre-edit-check.sh"
       }
     ],
     "post_cascade_response": [
       {
-        "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.windsurf/hooks/stop-verify.sh"
+        "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && exit 0; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .windsurf/hooks/run stop-verify.sh"
       }
     ]
   }

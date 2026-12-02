@@ -405,7 +405,7 @@ mkdir -p .claude/hooks
 2. Copy `[SKELETON_PATH]/core/claude-hooks/pre-memory-push.sh` → `.claude/hooks/pre-memory-push.sh`
 3. Copy `[SKELETON_PATH]/core/claude-hooks/pre-edit-check.sh` → `.claude/hooks/pre-edit-check.sh`
 4. Copy `[SKELETON_PATH]/core/claude-hooks/stop-verify.sh` → `.claude/hooks/stop-verify.sh`
-5. Copy `[SKELETON_PATH]/core/claude-hooks/pre-bash-safety.sh`, `pre-bash-heredocs.py` and `pre-bash-commands.py` → `.claude/hooks/` (the settings template wires the hook as the first Bash hook; without its helpers it blocks every `rm` and `git branch` delete; pre-v1.68.0 setup never copied it, so fresh installs pointed at a missing script)
+5. Copy `[SKELETON_PATH]/core/claude-hooks/run` (the hook dispatcher — every config entry invokes this, and without it no hook is found), `pre-bash-safety.sh`, `pre-bash-heredocs.py` and `pre-bash-commands.py` → `.claude/hooks/`, and `chmod +x` the dispatcher (the settings template wires the hook as the first Bash hook; without its helpers it blocks every `rm` and `git branch` delete; pre-v1.68.0 setup never copied it, so fresh installs pointed at a missing script)
 6. `chmod +x .claude/hooks/*.sh`
 7. If `.claude/settings.json` does not exist, copy `[SKELETON_PATH]/core/claude-hooks/settings.json` → `.claude/settings.json`
 8. If `.claude/settings.json` already exists, merge the `hooks` section from the template.
@@ -418,7 +418,7 @@ mkdir -p .gemini/hooks
 2. Copy `[SKELETON_PATH]/core/gemini-hooks/pre-memory-push.sh` → `.gemini/hooks/pre-memory-push.sh`
 3. Copy `[SKELETON_PATH]/core/gemini-hooks/pre-edit-check.sh` → `.gemini/hooks/pre-edit-check.sh`
 4. Copy `[SKELETON_PATH]/core/gemini-hooks/stop-verify.sh` → `.gemini/hooks/stop-verify.sh`
-5. Copy `[SKELETON_PATH]/core/gemini-hooks/pre-bash-safety.sh` → `.gemini/hooks/pre-bash-safety.sh` (the wrapper), `[SKELETON_PATH]/core/claude-hooks/pre-bash-safety.sh` → `.gemini/hooks/pre-bash-safety-engine.sh` (the rules), and `[SKELETON_PATH]/core/claude-hooks/pre-bash-heredocs.py`, `pre-bash-commands.py` → `.gemini/hooks/`
+5. Copy `[SKELETON_PATH]/core/claude-hooks/run` → `.gemini/hooks/run` (`chmod +x`; each tool loads its own hook folder, so the dispatcher is copied into each), `[SKELETON_PATH]/core/gemini-hooks/pre-bash-safety.sh` → `.gemini/hooks/pre-bash-safety.sh` (the wrapper), `[SKELETON_PATH]/core/claude-hooks/pre-bash-safety.sh` → `.gemini/hooks/pre-bash-safety-engine.sh` (the rules), and `[SKELETON_PATH]/core/claude-hooks/pre-bash-heredocs.py`, `pre-bash-commands.py` → `.gemini/hooks/`
 6. `chmod +x .gemini/hooks/*.sh`
 7. If `.gemini/settings.json` does not exist, copy `[SKELETON_PATH]/core/gemini-hooks/settings.json` → `.gemini/settings.json`
 8. If `.gemini/settings.json` already exists, merge the `hooks` block from the template (the `agentskel-pre-bash-safety` entry goes first under `run_shell_command`).

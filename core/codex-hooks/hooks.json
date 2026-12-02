@@ -6,15 +6,15 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.codex/hooks/pre-bash-safety.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run pre-bash-safety.sh"
           },
           {
             "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.codex/hooks/pre-commit-check.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run pre-commit-check.sh"
           },
           {
             "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.codex/hooks/pre-memory-push.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run pre-memory-push.sh"
           }
         ]
       }
@@ -24,7 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.codex/hooks/stop-verify.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && exit 0; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run stop-verify.sh"
           }
         ]
       }

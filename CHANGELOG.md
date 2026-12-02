@@ -4,33 +4,41 @@
 
 ### BL-015: hooks were skipped whenever the session was not in the repo root
 
-A tool runs its hook command from the session's **current folder**, not the project root. Every hook command the skeleton had ever shipped was a bare relative path (`.claude/hooks/pre-bash-safety.sh`). So from a subfolder — or from the `.memory/` worktree — the shell could not find the hook. It exited 127, which is **not** a blocking status, so the command ran with no check at all. Nothing was logged. The only visible sign was the absence of a block that should have happened.
+A tool runs its hook command from the session's **current folder**, not the project root. Every hook command the skeleton had ever shipped was a bare relative path (`.claude/hooks/pre-bash-safety.sh`). So from a subfolder — or from the `.memory/` worktree — the shell could not find the hook. It exited 127, which is **not** a blocking status, so the command ran with no check at all. Nothing was logged. The only sign was a block that never happened.
 
-Upstream MCU-Watchlist (PR #191, TD-024) replayed its own history and found **479 of 3,584 commands** had gone unchecked this way. Reproduced here before the fix: from the repo root the safety hook answers 2, from `.memory/` and from `scripts/` it answers 127.
+Upstream MCU-Watchlist (PR #191, TD-024) replayed its history and found **479 of 3,584 commands** had gone unchecked this way. Reproduced here first: from the repo root the safety hook answers 2; from `.memory/` and from `scripts/` it answers 127.
 
-This was independent of which hook version a project ran. Every skeleton release that shipped a hook config wrote the paths this way, so every project with hooks installed had it — including those that had just taken v1.69.0's much stronger rule engine, which the session could then walk straight past by being one folder deep.
+This was independent of which hook version a project ran — including v1.69.0, released the same day, whose much stronger rule engine a session could walk straight past by being one folder deep.
 
-**The fix.** All 31 hook entries, across the five tool templates and agentskel's own `.claude/settings.json`, now resolve the project root before naming the hook:
+**Resolving the path alone is not enough.** That was this release's first attempt, and review caught it before merge. The hooks read the repository relative to their working folder, so a hook that is found but runs in the wrong folder reads the *wrong repository*: `stop-verify` reported a dirty `.memory/` worktree as "uncommitted **project** files" (verified — same file, wrong diagnosis) and would block every stop, since its `RESUME.md` filter applies only to the other check and `RESUME.md` changes in nearly every task; `[ -d ".memory" ]` is false from any subfolder, so the memory check silently passed; and `pre-commit-check` saw `git branch --show-current` as `ai-memory` and skipped its checks entirely. Fixing only the path would have traded a known fail-open for active misbehaviour.
+
+**The fix.** All 31 hook entries, across the five tool templates and agentskel's own `.claude/settings.json`, now walk up to the project root, `cd` there, and hand over to a dispatcher (`core/claude-hooks/run`, installed into each tool's hook folder):
 
 ```
-"${CLAUDE_PROJECT_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" 2>/dev/null || echo .)}"/.claude/hooks/<file>
+d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd "$d" && exec .claude/hooks/run pre-bash-safety.sh
 ```
 
-Claude Code sets `CLAUDE_PROJECT_DIR` for hooks, so there the variable does the work. The git fallback is what protects Gemini, Cursor, Windsurf and Codex, whose project-dir variables are not verified here — without it those four would have stayed silently unprotected, since a bare `.` fallback is precisely the behaviour being fixed. `--git-common-dir` rather than `--show-toplevel`, because from a worktree such as `.memory/` the latter answers the worktree, which holds no hooks, while the former answers the main repository, which does. Outside a git repository the path still falls back to `.`; there is no project to protect there.
+Builtins only — no `git`, no environment variable, no subprocess:
 
-**New suite: `core/claude-hooks/hook-path-resolution.test.sh`** — 96 cases. Neither existing suite could see this fault: `pre-bash-safety.test.sh` and `pre-bash-safety-tools.test.sh` both invoke the hook by a path they build themselves, so neither ever exercises the string the config actually carries. The new suite reads the command strings out of every config and runs each from four folders — repo root, a subfolder, the `.memory/` worktree, and the hook folder itself — against a stub that answers 2 for every input, so a failure is always path resolution and never rule logic. It went **24/72 before the fix, 96/96 after**, and was re-checked against the pre-fix command string to confirm it can still fail.
+- **not `git rev-parse`** — inside a submodule or vendored clone it resolves to *that* repository, so the hook is not found and the command runs unchecked; and it answers nothing when git refuses the directory over `safe.directory`, or on git older than `--path-format`;
+- **not `CLAUDE_PROJECT_DIR`** — only Claude Code sets it, and a value inherited by another tool silently redirects the lookup to a different project;
+- **no forks**, where the earlier shape cost two subprocesses on every shell command the agent issued.
 
-**`sync-skeleton` Step 5o (new).** Guard inverted on purpose: it must **not** be skipped for v1.69.0 projects, because they are the affected population. The step spells out the JSON escaping — hand-editing those quotes is the easy thing to get wrong, and a malformed config means no hooks at all, failing open in exactly the way the step exists to fix — and requires verifying from more than one folder rather than accepting a diff.
+If no project root is found the finder **blocks** (exit 2) rather than failing open. The Stop hook entry is the single exception, exiting 0: a guard that cannot be found must not strand the session.
 
-`setup-skeleton` needs no change: it copies these templates verbatim, so fresh installs pick the fix up as they are.
+**New suite: `core/claude-hooks/hook-path-resolution.test.sh`** — 208 cases, wired into CI. Neither existing suite could see this fault: `pre-bash-safety.test.sh` and `pre-bash-safety-tools.test.sh` both invoke the hook by a path they build themselves, so neither ever exercises the string the config carries. That blind spot is why BL-015 survived every green run.
 
-**Still open (unchanged):** a hook that times out or cannot start for any *other* reason still fails open, unless its settings entry sets `"onFailure": "block"` (BL-012). This release closes one cause of "cannot start", not the class.
+It asserts both halves — the hook is **found** (never 127) *and* **runs at the project root** — across every config, from six folders including the `.memory/` worktree and a nested repository, plus a stale `CLAUDE_PROJECT_DIR` and an outside-any-project fail-closed case. It also asserts its own case count, so a missing `python3` or an unparseable config cannot produce a green run that tested nothing. The config list is derived rather than hand-written, so a tool config that exists but was forgotten cannot be silently skipped.
 
-**MASTER_PLAN:** one trigger matched (install/setup path — `sync-skeleton` gained a step), but the document describes the Step 5x *mechanism* rather than enumerating individual steps, and Step 5o follows it. Content already accurate; `Corresponds to:` marker bumped only.
+**`sync-skeleton` Step 5o (new).** Guard inverted on purpose: it must **not** be skipped for v1.69.0 projects, because they are the affected population. It installs the dispatcher, gives the exact command shape including the Stop hook's `exit 0` exception, and requires verifying with a stub that prints its working folder — because the hook reads its command from JSON on stdin, so a naive invocation exits 0 however correct the path is, which would tempt an agent to re-edit a config that was already right. Steps 5k and 5n, which still prescribed bare relative paths, were corrected too, along with 5m's cross-reference to 5k's snippet.
 
-**Verification:** path resolution 96/96 · rules 1,413/1,413 · tool wrappers 81/81 · pre-commit 145/145 · validator suite 13/13 · `validate.py` 499 ok / 0 fail.
+**Still open (unchanged):** a hook that times out or cannot start for any *other* reason still fails open unless its settings entry sets `"onFailure": "block"` (BL-012). This closes one cause of "cannot start", not the class.
 
-affected: sync-skeleton
+**MASTER_PLAN:** one trigger matched (install/setup path — `sync-skeleton` gained a step, `setup-skeleton` installs the dispatcher), but the document describes the Step 5x *mechanism* rather than enumerating steps. Content already accurate; `Corresponds to:` marker bumped only.
+
+**Verification:** path resolution 208/208 (and 208/208 with `CLAUDE_PROJECT_DIR` set — the earlier shape scored 3/93 there) · rules 1,413/1,413 · tool wrappers 81/81 · pre-commit 145/145 · validator suite 13/13 · `validate.py` 499 ok / 0 fail.
+
+affected: sync-skeleton, setup-skeleton
 
 ## v1.69.0 — 2026-11-05
 

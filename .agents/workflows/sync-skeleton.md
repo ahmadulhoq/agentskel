@@ -591,7 +591,7 @@ For any project whose recorded skeleton version is between v1.66.0 and v1.66.0 (
 
 3. **Wire the hook into `.claude/settings.json` `PreToolUse.Bash.hooks`.** Add an unconditional entry at the top of the Bash hooks array:
    ```json
-   { "type": "command", "command": ".claude/hooks/pre-bash-safety.sh" }
+   { "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-bash-safety.sh" }
    ```
    It must run BEFORE the existing `pre-commit-check.sh` and `pre-memory-push.sh` hooks so destructive patterns are blocked regardless of which subsequent hook would run.
 
@@ -675,7 +675,7 @@ The 1024-char skill-description check in every tool's `pre-commit-check.sh` neve
 
    If the existing value is not the old default (the project customised it), do not overwrite it — tell the user what the skeleton default is now and why (`git -C <dir> commit` must reach the hook).
 
-3. **Replace `pre-bash-safety.sh`** (Claude Code only). Copy `core/claude-hooks/pre-bash-safety.sh` → `.claude/hooks/pre-bash-safety.sh`, `chmod +x`. If this sync also goes to v1.69.0 or later, do Step 5n as well: from v1.69.0 the hook needs its two helpers next to it, and without them it blocks every `rm` and `git branch` delete. If the file did not exist yet, this is the pre-v1.68.0 setup-skeleton gap (the settings template wired a script setup never copied) — installing it now is the fix. Confirm `.claude/settings.json` lists it as the first `PreToolUse` Bash hook (Step 5k item 3).
+3. **Replace `pre-bash-safety.sh`** (Claude Code only). Copy `core/claude-hooks/pre-bash-safety.sh` → `.claude/hooks/pre-bash-safety.sh`, `chmod +x`. If this sync also goes to v1.69.0 or later, do Step 5n as well: from v1.69.0 the hook needs its two helpers next to it, and without them it blocks every `rm` and `git branch` delete. If the file did not exist yet, this is the pre-v1.68.0 setup-skeleton gap (the settings template wired a script setup never copied) — installing it now is the fix. Confirm `.claude/settings.json` lists it as the first `PreToolUse` Bash hook. **Use the command form from Step 5o, not the bare relative path shown in Step 5k item 3** — that snippet predates v1.69.1 and a bare path means the hook is not found from any folder but the repo root.
 
 4. **Run both suites from the skeleton against the installed hooks** — do not mark this done on a visual diff (these hooks fail open, so a broken one is silent):
    ```bash
@@ -725,10 +725,10 @@ v1.69.0 replaces `pre-bash-safety.sh` with the version MCU-Watchlist developed o
    `chmod +x` the `.sh` files.
 
 2. **Wire the wrappers** (these files are not overwritten by sync, so add one entry each; it must come first and have no matcher, so it sees every shell command):
-   - `.gemini/settings.json`: first hook under the `BeforeTool` entry with `"matcher": "run_shell_command"`: `{ "type": "command", "command": ".gemini/hooks/pre-bash-safety.sh", "name": "agentskel-pre-bash-safety" }`.
-   - `.cursor/hooks.json`: first entry of `beforeShellExecution`: `{ "command": ".cursor/hooks/pre-bash-safety.sh" }`.
-   - `.windsurf/hooks.json`: first entry of `pre_run_command`: `{ "command": ".windsurf/hooks/pre-bash-safety.sh" }`.
-   - `.codex/hooks.json`: first hook under the `PreToolUse` entry with `"matcher": "Bash"`: `{ "type": "command", "command": ".codex/hooks/pre-bash-safety.sh" }`.
+   - `.gemini/settings.json`: first hook under the `BeforeTool` entry with `"matcher": "run_shell_command"`: `{ "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .gemini/hooks/run pre-bash-safety.sh", "name": "agentskel-pre-bash-safety" }`.
+   - `.cursor/hooks.json`: first entry of `beforeShellExecution`: `{ "command": "d=$PWD; while [ ! -x \"$d/.cursor/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .cursor/hooks/run pre-bash-safety.sh" }`.
+   - `.windsurf/hooks.json`: first entry of `pre_run_command`: `{ "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .windsurf/hooks/run pre-bash-safety.sh" }`.
+   - `.codex/hooks.json`: first hook under the `PreToolUse` entry with `"matcher": "Bash"`: `{ "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run pre-bash-safety.sh" }`.
    - Claude Code: already wired since v1.66.1 (Step 5k item 3).
 
    Outside Claude Code, a merged remote-branch delete is **blocked** rather than asked: only Claude Code has a verified approval prompt that the agent cannot answer itself. Tell the user they run those deletes by hand.
@@ -755,27 +755,37 @@ Include the project-file changes in the Step 6 commit; the Skeleton Version bump
 
 ---
 
-## Step 5o — Migration: → v1.69.1 (hooks must resolve from the project root)
+## Step 5o — Migration: → v1.69.1 (hooks must be found, and must run at the project root)
 
-**Do NOT skip this for v1.69.0 projects — they have the fault.** Skip only at v1.69.1+, or where no hook config was ever installed. This one is independent of which hook version a project runs: every skeleton that has ever shipped a hook config wrote the paths this way, so every project with hooks installed is affected.
+**Do NOT skip this for v1.69.0 projects — they have the fault.** Skip only at v1.69.1+, or where no hook config was ever installed. This is independent of which hook version a project runs: every skeleton that has ever shipped a hook config wrote the paths this way, so every project with hooks installed is affected.
 
-A tool runs its hook command from the session's **current folder**, not the project root. Every hook command the skeleton has shipped was a bare relative path (`.claude/hooks/pre-bash-safety.sh`). So whenever the session sits anywhere but the repo root — a subfolder, or the `.memory/` worktree — the shell cannot find the hook. It exits 127, which is **not** a blocking status, so the command runs with no check at all. Nothing is logged; the only visible sign is the absence of a block that should have happened.
+A tool runs its hook command from the session's **current folder**, not the project root. Every hook command the skeleton had shipped was a bare relative path (`.claude/hooks/pre-bash-safety.sh`). So whenever the session sits anywhere but the repo root — a subfolder, or the `.memory/` worktree — the shell cannot find the hook. It exits 127, which is **not** a blocking status, so the command runs with no check at all. Nothing is logged; the only sign is a block that never happens.
 
 Upstream MCU-Watchlist (PR #191, TD-024) replayed its history and found **479 of 3,584 commands** had gone unchecked this way.
 
-1. **Rewrite every hook command in the project's tool configs.** For each installed config — `.claude/settings.json`, `.gemini/settings.json`, `.cursor/hooks.json`, `.windsurf/hooks.json`, `.codex/hooks.json` — prefix each hook path so the project root is resolved first:
+**Resolving the path alone is not enough** — that was the first attempt here, and it is a trap. The hooks read the repository relative to their working folder, so a hook that is found but runs in the wrong folder reads the wrong repository: `stop-verify` reports a dirty `.memory/` worktree as "uncommitted project files" and blocks every stop, `[ -d ".memory" ]` is false from any subfolder so the memory check silently passes, and `pre-commit-check` sees `git branch --show-current` as `ai-memory` and skips its checks entirely. The hook must be found **and** run at the project root.
+
+1. **Install the dispatcher.** Copy `[SKELETON_PATH]/core/claude-hooks/run` → `.claude/hooks/run` and `chmod +x`. Copy it to every other installed tool's hook folder too (`.gemini/hooks/run`, `.cursor/hooks/run`, `.windsurf/hooks/run`, `.codex/hooks/run`) — each tool loads its own folder.
+
+2. **Rewrite every hook command.** In each installed config, replace the whole command with the finder below, changing only `.claude` to that tool's folder and `pre-bash-safety.sh` to that entry's hook:
 
    ```
-   "${CLAUDE_PROJECT_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" 2>/dev/null || echo .)}"/.claude/hooks/<file>
+   d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd "$d" && exec .claude/hooks/run pre-bash-safety.sh
    ```
 
-   Keep the trailing `.<tool>/hooks/<file>` exactly as it was; only the prefix is new. Remember this sits inside a JSON string, so every `"` in it must be written `\"`. **Parse each file with a JSON reader afterwards** — hand-editing these quotes is the easy thing to get wrong, and a malformed config means no hooks at all, which fails open in exactly the way this step exists to fix.
+   **The Stop hook entry — and only that one — ends `exit 0` instead of `exit 2`.** A Stop hook that exits 2 refuses to let the session finish, so a guard that cannot be found must not strand the user. Every other hook is a guard: not found means block.
 
-2. **Why the git fallback is there.** Claude Code sets `CLAUDE_PROJECT_DIR` for hooks, so under Claude the variable does the work. The other four tools' project-dir variables are not verified, and a bare `.` fallback is the broken behaviour itself — so the git resolve is what actually protects them. `--git-common-dir` rather than `--show-toplevel`: from a worktree such as `.memory/`, `--show-toplevel` answers the worktree, which holds no hooks; `--git-common-dir` answers the main repository, which does.
+   This sits inside a JSON string, so each `"` in it must be written `\"`. **Parse each file with a JSON reader afterwards** — a malformed config means no hooks at all, which fails open in exactly the way this step exists to fix.
 
-3. **Verify from more than one folder.** Do not accept this on a diff. From the project root, from a subfolder, and from `.memory/`, run the configured command for `pre-bash-safety.sh` against a command that must be blocked, and confirm the exit status is 2 each time. An exit of 127 means the path still does not resolve. The skeleton's own `core/claude-hooks/hook-path-resolution.test.sh` does this across every config and folder if you want to copy it in.
+3. **Why this shape.** It walks up using shell builtins only: no `git` (which answers the wrong repository inside a submodule or vendored clone, and answers nothing when it refuses the directory over `safe.directory`), no `CLAUDE_PROJECT_DIR` (only Claude Code sets it, and a stale inherited value would silently point at another project), and no subprocesses, so it costs nothing per command.
 
-4. **Restart the AI tool** so the changed hook config is reloaded.
+4. **Verify it, and do not accept a diff.** The hook reads its command from JSON on **stdin** — invoking it with no stdin exits 0 however correct the path is, so a naive check looks like a failure and tempts you to re-edit a config that was already right. Instead install a throwaway stub that prints its own working folder and exits 2, point the finder at that stub instead of a real hook, and run it from the project root, from `.memory/` and from a subfolder.
+
+   Every run must print the **project root**, and the exit status must be 2. A 127 means the hook is still not found. A path that is not the project root means the `cd` is missing — the trap described above. Delete the stub afterwards.
+
+   The skeleton's own `core/claude-hooks/hook-path-resolution.test.sh` does exactly this across every config and folder, including a nested repository and a stale `CLAUDE_PROJECT_DIR`; copy it in if you would rather run the whole thing.
+
+5. **Restart the AI tool** so the changed hook config is reloaded.
 
 Include the project-file changes in the Step 6 commit; the Skeleton Version bump goes in the Step 5 memory commit.
 
