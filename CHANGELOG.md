@@ -4,6 +4,48 @@
      Format: ## [DATE] — [Short Description]
      Include: what changed, why, files affected, any risks. -->
 
+## 2026-12-02 — v1.69.1: BL-015 hooks were skipped outside the repo root
+
+A tool runs its hook command from the session's current folder, not
+the project root. Every hook command the skeleton had ever shipped
+was a bare relative path (`.claude/hooks/pre-bash-safety.sh`), so
+from a subfolder — or from the `.memory/` worktree — the shell could
+not find the hook. Exit 127 is not a blocking status, so the command
+ran unchecked, silently. Reproduced before fixing: repo root answers
+2, `.memory/` and `scripts/` answer 127. Upstream MCU-Watchlist
+(PR #191, TD-024) measured 479 of 3,584 replayed commands skipped.
+
+Independent of which hook version a project ran — including v1.69.0,
+merged the same morning, whose stronger engine a session could walk
+past simply by being one folder deep.
+
+**Fix.** 31 hook entries across the 5 tool templates and agentskel's
+own `.claude/settings.json` resolve the project root first:
+`CLAUDE_PROJECT_DIR` when the tool sets it, else `git rev-parse
+--path-format=absolute --git-common-dir`. The git fallback is what
+protects Gemini/Cursor/Windsurf/Codex, whose project-dir variables
+are unverified — a bare `.` fallback is the broken behaviour itself.
+`--git-common-dir` not `--show-toplevel`, so a worktree resolves to
+the main repo where the hooks live.
+
+**New suite `hook-path-resolution.test.sh` (96 cases).** Neither
+existing suite could see this: both invoke the hook by a path they
+build themselves, so neither exercises the string the config
+carries. 24/72 before, 96/96 after; re-checked against the pre-fix
+string to confirm it can still fail. Its own first version used grep
+and broke on the escaped quotes — harness fault, now a JSON parse.
+
+**sync-skeleton Step 5o.** Guard inverted: must NOT be skipped for
+v1.69.0 projects, they are the affected population. Spells out the
+JSON escaping, since a malformed config means no hooks at all —
+failing open in the way the step exists to fix.
+
+**Left out on purpose:** BL-012 (`onFailure: block`). This closes
+one cause of "cannot start", not the class, and BL-012 carries its
+own trade-off that deserves its own decision.
+
+affected: sync-skeleton
+
 ## 2026-11-21 — v1.69.0 (same PR #61): BL-014; MCU TD-024 hooks looked at
 
 User: "do 014 in this pr, then look at the 2 other hooks". BL-014: git branch -f,
