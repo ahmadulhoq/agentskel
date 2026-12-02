@@ -1,5 +1,37 @@
 # agentskel Changelog
 
+## v1.69.1 — 2026-12-02
+
+### BL-015: hooks were skipped whenever the session was not in the repo root
+
+A tool runs its hook command from the session's **current folder**, not the project root. Every hook command the skeleton had ever shipped was a bare relative path (`.claude/hooks/pre-bash-safety.sh`). So from a subfolder — or from the `.memory/` worktree — the shell could not find the hook. It exited 127, which is **not** a blocking status, so the command ran with no check at all. Nothing was logged. The only visible sign was the absence of a block that should have happened.
+
+Upstream MCU-Watchlist (PR #191, TD-024) replayed its own history and found **479 of 3,584 commands** had gone unchecked this way. Reproduced here before the fix: from the repo root the safety hook answers 2, from `.memory/` and from `scripts/` it answers 127.
+
+This was independent of which hook version a project ran. Every skeleton release that shipped a hook config wrote the paths this way, so every project with hooks installed had it — including those that had just taken v1.69.0's much stronger rule engine, which the session could then walk straight past by being one folder deep.
+
+**The fix.** All 31 hook entries, across the five tool templates and agentskel's own `.claude/settings.json`, now resolve the project root before naming the hook:
+
+```
+"${CLAUDE_PROJECT_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" 2>/dev/null || echo .)}"/.claude/hooks/<file>
+```
+
+Claude Code sets `CLAUDE_PROJECT_DIR` for hooks, so there the variable does the work. The git fallback is what protects Gemini, Cursor, Windsurf and Codex, whose project-dir variables are not verified here — without it those four would have stayed silently unprotected, since a bare `.` fallback is precisely the behaviour being fixed. `--git-common-dir` rather than `--show-toplevel`, because from a worktree such as `.memory/` the latter answers the worktree, which holds no hooks, while the former answers the main repository, which does. Outside a git repository the path still falls back to `.`; there is no project to protect there.
+
+**New suite: `core/claude-hooks/hook-path-resolution.test.sh`** — 96 cases. Neither existing suite could see this fault: `pre-bash-safety.test.sh` and `pre-bash-safety-tools.test.sh` both invoke the hook by a path they build themselves, so neither ever exercises the string the config actually carries. The new suite reads the command strings out of every config and runs each from four folders — repo root, a subfolder, the `.memory/` worktree, and the hook folder itself — against a stub that answers 2 for every input, so a failure is always path resolution and never rule logic. It went **24/72 before the fix, 96/96 after**, and was re-checked against the pre-fix command string to confirm it can still fail.
+
+**`sync-skeleton` Step 5o (new).** Guard inverted on purpose: it must **not** be skipped for v1.69.0 projects, because they are the affected population. The step spells out the JSON escaping — hand-editing those quotes is the easy thing to get wrong, and a malformed config means no hooks at all, failing open in exactly the way the step exists to fix — and requires verifying from more than one folder rather than accepting a diff.
+
+`setup-skeleton` needs no change: it copies these templates verbatim, so fresh installs pick the fix up as they are.
+
+**Still open (unchanged):** a hook that times out or cannot start for any *other* reason still fails open, unless its settings entry sets `"onFailure": "block"` (BL-012). This release closes one cause of "cannot start", not the class.
+
+**MASTER_PLAN:** one trigger matched (install/setup path — `sync-skeleton` gained a step), but the document describes the Step 5x *mechanism* rather than enumerating individual steps, and Step 5o follows it. Content already accurate; `Corresponds to:` marker bumped only.
+
+**Verification:** path resolution 96/96 · rules 1,413/1,413 · tool wrappers 81/81 · pre-commit 145/145 · validator suite 13/13 · `validate.py` 499 ok / 0 fail.
+
+affected: sync-skeleton
+
 ## v1.69.0 — 2026-11-05
 
 ### pre-bash-safety: upstreamed from MCU-Watchlist, every tool, gaps closed
