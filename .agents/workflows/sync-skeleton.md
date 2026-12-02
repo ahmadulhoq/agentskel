@@ -755,6 +755,32 @@ Include the project-file changes in the Step 6 commit; the Skeleton Version bump
 
 ---
 
+## Step 5o — Migration: → v1.69.1 (hooks must resolve from the project root)
+
+**Do NOT skip this for v1.69.0 projects — they have the fault.** Skip only at v1.69.1+, or where no hook config was ever installed. This one is independent of which hook version a project runs: every skeleton that has ever shipped a hook config wrote the paths this way, so every project with hooks installed is affected.
+
+A tool runs its hook command from the session's **current folder**, not the project root. Every hook command the skeleton has shipped was a bare relative path (`.claude/hooks/pre-bash-safety.sh`). So whenever the session sits anywhere but the repo root — a subfolder, or the `.memory/` worktree — the shell cannot find the hook. It exits 127, which is **not** a blocking status, so the command runs with no check at all. Nothing is logged; the only visible sign is the absence of a block that should have happened.
+
+Upstream MCU-Watchlist (PR #191, TD-024) replayed its history and found **479 of 3,584 commands** had gone unchecked this way.
+
+1. **Rewrite every hook command in the project's tool configs.** For each installed config — `.claude/settings.json`, `.gemini/settings.json`, `.cursor/hooks.json`, `.windsurf/hooks.json`, `.codex/hooks.json` — prefix each hook path so the project root is resolved first:
+
+   ```
+   "${CLAUDE_PROJECT_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" 2>/dev/null || echo .)}"/.claude/hooks/<file>
+   ```
+
+   Keep the trailing `.<tool>/hooks/<file>` exactly as it was; only the prefix is new. Remember this sits inside a JSON string, so every `"` in it must be written `\"`. **Parse each file with a JSON reader afterwards** — hand-editing these quotes is the easy thing to get wrong, and a malformed config means no hooks at all, which fails open in exactly the way this step exists to fix.
+
+2. **Why the git fallback is there.** Claude Code sets `CLAUDE_PROJECT_DIR` for hooks, so under Claude the variable does the work. The other four tools' project-dir variables are not verified, and a bare `.` fallback is the broken behaviour itself — so the git resolve is what actually protects them. `--git-common-dir` rather than `--show-toplevel`: from a worktree such as `.memory/`, `--show-toplevel` answers the worktree, which holds no hooks; `--git-common-dir` answers the main repository, which does.
+
+3. **Verify from more than one folder.** Do not accept this on a diff. From the project root, from a subfolder, and from `.memory/`, run the configured command for `pre-bash-safety.sh` against a command that must be blocked, and confirm the exit status is 2 each time. An exit of 127 means the path still does not resolve. The skeleton's own `core/claude-hooks/hook-path-resolution.test.sh` does this across every config and folder if you want to copy it in.
+
+4. **Restart the AI tool** so the changed hook config is reloaded.
+
+Include the project-file changes in the Step 6 commit; the Skeleton Version bump goes in the Step 5 memory commit.
+
+---
+
 ## Step 5x — Adding New Migration Steps
 
 When a breaking skeleton version requires project-level migration, add a new
