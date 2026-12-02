@@ -37,6 +37,35 @@ core/codex-hooks/hooks.json|.codex
 ok()   { pass=$((pass+1)); }
 bad()  { fail=$((fail+1)); printf '  FAIL  %s\n' "$1"; }
 
+# Walk a config for every hook "command". A command value contains quotes of
+# its own once it is prefixed, so this must be a JSON parse, not a grep.
+# mode=cmd  -> the full command string, one per line
+# mode=name -> just the script basename, for installing stubs
+commands() { # config mode
+    python3 - "$1" "$2" <<'PY'
+import json, sys
+cfg, mode = sys.argv[1], sys.argv[2]
+out = []
+def walk(node):
+    if isinstance(node, dict):
+        c = node.get("command")
+        if isinstance(c, str):
+            out.append(c)
+        for v in node.values():
+            walk(v)
+    elif isinstance(node, list):
+        for v in node:
+            walk(v)
+walk(json.load(open(cfg)))
+seen = set()
+for c in out:
+    v = c.rsplit("/", 1)[-1] if mode == "name" else c
+    if v not in seen:
+        seen.add(v)
+        print(v)
+PY
+}
+
 # Build a throwaway project with a .memory worktree, so the worktree case
 # is exercised the way agentskel actually lays it out.
 PROJ="$TMP/proj"
@@ -61,7 +90,7 @@ for entry in $CONFIGS; do
         printf '#!/bin/sh\nexit 2\n' > "$PROJ/$dot/hooks/$script"
         chmod +x "$PROJ/$dot/hooks/$script"
     done <<EOF
-$(grep -oE '"command": "[^"]*"' "$REPO/$cfg" | sed 's/.*\///; s/"$//' | sort -u)
+$(commands "$REPO/$cfg" name)
 EOF
 
     # Every distinct command string in this config, run from every folder a
@@ -80,7 +109,7 @@ EOF
             fi
         done
     done <<EOF
-$(grep -oE '"command": "[^"]*"' "$REPO/$cfg" | sed 's/^"command": "//; s/"$//' | sort -u)
+$(commands "$REPO/$cfg" cmd)
 EOF
 done
 

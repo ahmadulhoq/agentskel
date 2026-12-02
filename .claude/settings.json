@@ -50,17 +50,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".claude/hooks/pre-bash-safety.sh"
+            "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.claude/hooks/pre-bash-safety.sh"
           },
           {
             "type": "command",
             "if": "Bash(git*commit*)",
-            "command": ".claude/hooks/pre-commit-check.sh"
+            "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.claude/hooks/pre-commit-check.sh"
           },
           {
             "type": "command",
             "if": "Bash(git*push*ai-memory*)",
-            "command": ".claude/hooks/pre-memory-push.sh"
+            "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.claude/hooks/pre-memory-push.sh"
           }
         ]
       },
@@ -69,7 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".claude/hooks/pre-edit-check.sh"
+            "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.claude/hooks/pre-edit-check.sh"
           }
         ]
       },
@@ -78,7 +78,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".claude/hooks/pre-edit-check.sh"
+            "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.claude/hooks/pre-edit-check.sh"
           }
         ]
       }
@@ -88,7 +88,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".claude/hooks/stop-verify.sh"
+            "command": "\"${CLAUDE_PROJECT_DIR:-$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)\" 2>/dev/null || echo .)}\"/.claude/hooks/stop-verify.sh"
           }
         ]
       }
