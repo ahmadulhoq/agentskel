@@ -19,21 +19,48 @@ Independent of which hook version a project ran — including v1.69.0,
 merged the same morning, whose stronger engine a session could walk
 past simply by being one folder deep.
 
-**Fix.** 31 hook entries across the 5 tool templates and agentskel's
-own `.claude/settings.json` resolve the project root first:
-`CLAUDE_PROJECT_DIR` when the tool sets it, else `git rev-parse
---path-format=absolute --git-common-dir`. The git fallback is what
-protects Gemini/Cursor/Windsurf/Codex, whose project-dir variables
-are unverified — a bare `.` fallback is the broken behaviour itself.
-`--git-common-dir` not `--show-toplevel`, so a worktree resolves to
-the main repo where the hooks live.
+**Fix (reworked after code review).** The first attempt resolved
+the script PATH only. Review caught that this made hooks RUN
+against the wrong repository — a regression, since before they had
+exited 127 and done nothing. Verified: with one uncommitted file in
+`.memory/`, from the repo root stop-verify correctly says
+"uncommitted .memory/ changes"; from `.memory/` it calls the same
+file "uncommitted project file changes". Its RESUME.md filter
+applies only to the other check, and RESUME.md changes in nearly
+every task, so from `.memory/` it would have blocked every stop.
+`[ -d .memory ]` is false from any subfolder, so the memory check
+silently passed, and pre-commit-check saw the branch as ai-memory
+and skipped its checks.
 
-**New suite `hook-path-resolution.test.sh` (96 cases).** Neither
-existing suite could see this: both invoke the hook by a path they
-build themselves, so neither exercises the string the config
-carries. 24/72 before, 96/96 after; re-checked against the pre-fix
-string to confirm it can still fail. Its own first version used grep
-and broke on the escaped quotes — harness fault, now a JSON parse.
+All 31 entries now walk up to the project root with shell builtins,
+`cd` there, and hand the hook NAME to a dispatcher
+(`core/claude-hooks/run`, installed into each tool's hook folder):
+
+    d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do
+      [ "$d" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done
+    cd "$d" && exec .claude/hooks/run pre-bash-safety.sh
+
+Not git rev-parse: inside a submodule or vendored clone it resolves
+to THAT repo, so the hook is not found and the command runs
+unchecked (reproduced), and it answers nothing under safe.directory
+or on git older than --path-format. Not CLAUDE_PROJECT_DIR: only
+Claude Code sets it, and a value inherited by another tool silently
+redirects the lookup. No forks, where the earlier shape cost two
+subprocesses per command. Not found now BLOCKS rather than failing
+open — except the Stop hook (exit 0), since a guard that cannot be
+found must not strand the session.
+
+**New suite `hook-path-resolution.test.sh` (208 cases, in CI).**
+Neither existing suite could see this: both invoke the hook by a
+path they build themselves, so neither exercises the string the
+config carries. It asserts BOTH halves — found (never 127) and run
+at the project root — across every config from six folders incl.
+the worktree and a nested repo, plus a stale CLAUDE_PROJECT_DIR and
+an outside-any-project fail-closed case. It asserts its own case
+count, so a missing python3 cannot yield a green run that tested
+nothing, and derives the config list instead of hard-coding it.
+Under CLAUDE_PROJECT_DIR the first version scored 3/93 — it only
+ever exercised the fallback, never the production branch.
 
 **sync-skeleton Step 5o.** Guard inverted: must NOT be skipped for
 v1.69.0 projects, they are the affected population. Spells out the

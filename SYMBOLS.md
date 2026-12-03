@@ -129,8 +129,10 @@
 | hook_fields | function | core/claude-hooks/check-skill-descriptions.py |
 | pre-commit-check.test.sh | test suite (4 variants + trigger check) | core/claude-hooks/pre-commit-check.test.sh |
 | pre-bash-safety.test.sh | test suite (incl. throwaway-remote branch-delete cases) | core/claude-hooks/pre-bash-safety.test.sh |
-| hook-path-resolution.test.sh | test suite (config command strings resolve from any cwd — BL-015) | core/claude-hooks/hook-path-resolution.test.sh |
+| run | hook dispatcher (execs a named hook from its own folder; guards block, stop-verify fails open) | core/claude-hooks/run |
+| hook-path-resolution.test.sh | test suite (configs find the hook AND run it at the project root — BL-015) | core/claude-hooks/hook-path-resolution.test.sh |
 | commands | function (JSON-walks a tool config for every hook command) | core/claude-hooks/hook-path-resolution.test.sh |
+| hookname | function (last word of a command = the hook the dispatcher runs) | core/claude-hooks/hook-path-resolution.test.sh |
 | DELETE_CHECK_PY | inline python (remote-delete ask/block verdict) | core/claude-hooks/pre-bash-safety.sh |
 | GIT_CMD | regex prefix shared by every git rule (path-qualified git + global options) | core/claude-hooks/pre-bash-safety.sh |
 | override_requested | function (AGENTSKEL_UNSAFE first-word check) | core/claude-hooks/pre-bash-safety.sh |
