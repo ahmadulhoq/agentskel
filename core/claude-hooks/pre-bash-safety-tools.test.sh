@@ -142,8 +142,13 @@ for t in tools:
         event = {"cursor": "beforeShellExecution", "windsurf": "pre_run_command"}[t]
         hooks = json.load(open(f"{core}/{t}-hooks/hooks.json"))["hooks"][event]
     first = hooks[0] if hooks else {}
-    if not first.get("command", "").endswith(f".{t}/hooks/pre-bash-safety.sh"):
-        bad.append(f"{t}: first shell hook is {first.get('command')!r}")
+    cmd = first.get("command", "")
+    # Since v1.69.1 an entry is a finder that walks up to the project root and
+    # hands the hook NAME to the dispatcher, so the command no longer ends with
+    # the hook's path. What must still hold: this tool's own hooks folder, and
+    # pre-bash-safety as the hook being run.
+    if not (cmd.split()[-1:] == ["pre-bash-safety.sh"] and f".{t}/hooks/run" in cmd):
+        bad.append(f"{t}: first shell hook is {cmd!r}")
     if first.get("matcher"):
         bad.append(f"{t}: pre-bash-safety.sh has a matcher ({first['matcher']!r}); it must see every command")
 print("\n".join(bad))
