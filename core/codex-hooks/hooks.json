@@ -6,15 +6,15 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run pre-bash-safety.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .codex/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run pre-bash-safety.sh"
           },
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run pre-commit-check.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .codex/hooks/run not found above $PWD - pre-commit-check.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run pre-commit-check.sh"
           },
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run pre-memory-push.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .codex/hooks/run not found above $PWD - pre-memory-push.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run pre-memory-push.sh"
           }
         ]
       }
@@ -24,7 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && exit 0; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run stop-verify.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .codex/hooks/run not found above $PWD - stop-verify.sh skipped\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run stop-verify.sh"
           }
         ]
       }

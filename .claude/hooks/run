@@ -26,11 +26,16 @@
 # answers nothing at all when git refuses the directory over `safe.directory`
 # or predates --path-format. The walk-up has none of those failure modes.
 #
-# Not found anywhere up the tree: the finder in the config exits 2, which
-# blocks. A missing guard must never mean an allowed command. The one
-# exception is the Stop hook, whose config entry exits 0 instead — a Stop hook
-# that exits 2 refuses to let the session finish, and a guard that cannot be
-# found must not strand the user.
+# Not found anywhere up the tree: the finder in the config prints why on
+# stderr and exits 2, which blocks. A missing guard must never mean an allowed
+# command, and it must never be silent either — a block with no reason reads as
+# an unexplained failure and invites a retry loop.
+#
+# Two hooks are exempt and exit 0 instead, in the finder and here alike:
+# stop-verify (a Stop hook that exits 2 refuses to let the session finish, so a
+# guard that cannot be found must not strand the user) and pre-edit-check
+# (advisory — the script itself only ever exits 0, so making its absence block
+# every edit would be a stricter rule than the hook it stands in for).
 set -uo pipefail
 
 HOOK=${1:-}
@@ -50,11 +55,13 @@ TARGET="$DIR/$HOOK"
 
 if [ ! -x "$TARGET" ]; then
     echo "agentskel: hook '$HOOK' is missing or not executable at $TARGET" >&2
-    # stop-verify is the one hook that must not strand the session when it
-    # cannot run. Every other hook is a guard: absent means block.
+    # Two hooks must not block when they cannot run: stop-verify (exiting 2
+    # from a Stop hook refuses to let the session finish) and pre-edit-check
+    # (advisory — it only ever exits 0, so its absence must not stop an edit).
+    # Every other hook is a guard: absent means block.
     case $HOOK in
-        stop-verify.sh) exit 0 ;;
-        *)              exit 2 ;;
+        stop-verify.sh | pre-edit-check.sh) exit 0 ;;
+        *)                                  exit 2 ;;
     esac
 fi
 

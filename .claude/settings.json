@@ -50,17 +50,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-bash-safety.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-bash-safety.sh"
           },
           {
             "type": "command",
             "if": "Bash(git*commit*)",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-commit-check.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - pre-commit-check.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-commit-check.sh"
           },
           {
             "type": "command",
             "if": "Bash(git*push*ai-memory*)",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-memory-push.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - pre-memory-push.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-memory-push.sh"
           }
         ]
       },
@@ -69,7 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-edit-check.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - pre-edit-check.sh skipped\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-edit-check.sh"
           }
         ]
       },
@@ -78,7 +78,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-edit-check.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - pre-edit-check.sh skipped\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-edit-check.sh"
           }
         ]
       }
@@ -88,7 +88,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && exit 0; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run stop-verify.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - stop-verify.sh skipped\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run stop-verify.sh"
           }
         ]
       }
