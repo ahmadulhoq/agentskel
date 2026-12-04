@@ -26,7 +26,7 @@ Builtins only — no `git`, no environment variable, no subprocess:
 
 If the dispatcher is not found, the entry says so on **stderr** and **allows**. A guard that cannot run must not brick the session: denying there also denies the `cd` that would get back to the project, leaving no way out but editing the config or restarting. That was not theoretical — it happened during this release's own review (see below). "Allow" is encoded per tool: exit 0 for Claude Code, Codex and Windsurf, `{"decision":"allow"}` for Gemini, `{"permission":"allow"}` for Cursor, because a bare exit 0 is a hook *error* under the last two, not an allow.
 
-**New suite: `core/claude-hooks/hook-path-resolution.test.sh`** — 277 cases, wired into CI. Neither existing suite could see this fault: `pre-bash-safety.test.sh` and `pre-bash-safety-tools.test.sh` both invoke the hook by a path they build themselves, so neither ever exercises the string the config carries. That blind spot is why BL-015 survived every green run.
+**New suite: `core/claude-hooks/hook-path-resolution.test.sh`** — 279 cases, wired into CI. Neither existing suite could see this fault: `pre-bash-safety.test.sh` and `pre-bash-safety-tools.test.sh` both invoke the hook by a path they build themselves, so neither ever exercises the string the config carries. That blind spot is why BL-015 survived every green run.
 
 It asserts three things — the hook is **found** (never 127), **runs at the project root**, and **receives its stdin intact** — across every config, from six folders including the `.memory/` worktree and a nested repository, plus a stale `CLAUDE_PROJECT_DIR`, the dispatcher's own missing-hook branch (both exit-0 exceptions and four rejected hook names), and an outside-any-project case that also requires a reason on stderr. Each assertion was mutation-tested: consuming stdin, flipping the exit-0 arms, dropping the stderr message and removing the `cd` each turn it red. It also asserts its own case count, so a missing `python3` or an unparseable config cannot produce a green run that tested nothing. The config list is derived rather than hand-written, so a tool config that exists but was forgotten cannot be silently skipped.
 
@@ -36,7 +36,56 @@ It asserts three things — the hook is **found** (never 127), **runs at the pro
 
 **MASTER_PLAN:** one trigger matched (install/setup path — `sync-skeleton` gained a step, `setup-skeleton` installs the dispatcher), but the document describes the Step 5x *mechanism* rather than enumerating steps. Content already accurate; `Corresponds to:` marker bumped only.
 
-**Verification:** path resolution 277/277 (and with `CLAUDE_PROJECT_DIR` set — the earlier shape scored 3/93 there) · rules 1,413/1,413 · tool wrappers 81/81 · pre-commit 165/165 · validator suite 13/13 · `validate.py` 668 ok / 0 fail across 14 checks. Every new guard is mutation-tested: 18 deliberate defects, each confirmed to turn the relevant suite red.
+**Verification:** path resolution 279/279 · rules 1,413/1,413 · tool wrappers 81/81 · pre-commit 169/169 · validator suite 13/13 · `validate.py` 662 ok / 0 fail across 14 checks, every suite also run with `CLAUDE_PROJECT_DIR` and `CDPATH` set. Every new guard is mutation-tested: 24 deliberate defects, each confirmed to turn the relevant suite red.
+
+### Fourth review pass: CDPATH, a check that matched nothing, and six inverted doc lines
+
+**`CDPATH` broke the dispatcher.** `DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")"
+&& pwd)"` is corrupted whenever `CDPATH` is set in the user's profile: the
+finder invokes the dispatcher as the relative path `.<tool>/hooks/run`, `cd` on
+a path starting with neither `/` nor `./` consults `CDPATH`, and a `cd` that
+used `CDPATH` **echoes** the directory it chose — so the command substitution
+captured two lines and every hook afterwards looked missing. Now
+`${BASH_SOURCE[0]%/*}`, which cannot do that and costs no subprocess either.
+The same hazard was found in all five test suites (`CDPATH=.` made the
+path-resolution suite skip 258 of 279 cases — caught only by its own case
+count); each now neutralises `CDPATH`. No shipped hook other than the
+dispatcher was affected.
+
+**The dispatcher's deny was a fail-open for two tools.** The same `run` file is
+installed into every tool's folder, but its missing-hook branch spoke only
+Claude Code's exit-code contract. Under Cursor and Gemini a bare `exit 2` is a
+hook *error*, not a deny — so a hook file that was absent or lost its exec bit
+left the command running unchecked while the dispatcher reported itself as
+fail-closed. It now warns and allows, in the contract of whichever tool it was
+installed into, read off its own path. That also removes the last way a hook
+could brick a session, and closes the asymmetry logged as BL-020.
+
+**Check 13's third path was never checked.** `HOOK_MSG_RE` looked for `has no
+<dir>/hooks/run`, a phrase that appears in none of the 29 shipped commands —
+0/29 matched, so "the three paths inside each hook command agree" was a claim
+about two, in a check written precisely to stop that class of drift. Fixed, and
+mutation-tested three ways: a message naming another tool's dispatcher, naming
+the wrong hook, and carrying neither.
+
+**A skip became a bypass.** The `CWD_BRANCH` arm added in the third pass read
+the session's branch unconditionally, so `cd <project> && git commit` issued
+from inside `.memory/` skipped every skeleton check — the mirror image of the
+fault the skip exists to prevent. It is now consulted only when the command
+names no other directory.
+
+**Six doc lines said the opposite of the shipped behaviour.** `setup-skeleton`
+and `sync-skeleton` still told the reader that a missing dispatcher blocks
+every command and every edit. After the third pass the truth is the reverse,
+and the inversion was the dangerous way round: an operator who skipped the
+dispatcher copy sees commands running normally and concludes the install is
+fine, having shipped a project with no safety hook at all. Also corrected: the
+claim that Claude Code runs the engine directly, untrue since the dispatcher.
+
+**`sync-skeleton` never re-copied the dispatcher.** Its generic "Refresh
+enforcement hooks" table lists each tool's `.sh` scripts and config, and `run`
+was never added — so after v1.69.1 no routine sync would update or repair it,
+and check 13 could not see the gap because it reads only `setup-skeleton`.
 
 ### Third review pass: a guard that cannot run must not brick the session
 
