@@ -4,6 +4,31 @@
      Format: ## [DATE] — [Short Description]
      Include: what changed, why, files affected, any risks. -->
 
+## 2026-12-05 — v1.71.0: headless re-wire + the ASK path gets a caller (PR #65)
+
+Closes BL-023 and BL-024, both opened by v1.70.0's own review.
+
+BL-023: v1.70.0's deferral was unconditional, but auto mode is the starting
+mode for INTERACTIVE sessions only -- off by default for `claude -p` and the
+Agent SDK, where hooks still run. A headless run had neither guard. New
+core/claude-hooks/settings.headless.json wires pre-bash-safety and nothing
+else; its finder command is generated from an existing entry so it cannot
+drift. Verified functionally (blocks a force push from a subfolder).
+
+BL-024: the merged-branch ASK path became unreachable when the Claude hook was
+unwired -- live code with no caller, documented as a feature. Reachable again
+through this file and any deliberate re-wire; but NOT headless, where there is
+nobody to answer a prompt, so the file sets AGENTSKEL_NO_ASK=1. AUTONOMY-MODES
+now says exactly where it is and is not reachable.
+
+Check 13 requires the headless template to exist, wire the hook, and match its
+installed copy (mutation-tested). settings*.json joined the config glob, so its
+finder gets the same path-agreement checks; suite 261 -> 279.
+
+setup-skeleton installs it; sync-skeleton Step 5q carries it downstream.
+
+affected: setup-skeleton, sync-skeleton
+
 ## 2026-12-04 — v1.70.0: Claude Code defers to auto mode (PR #64)
 
 The owner's answer to the design review: if Claude Code's auto mode stops the
