@@ -6,19 +6,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .gemini/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .gemini/hooks/run pre-bash-safety.sh",
+            "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .gemini/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; exec .gemini/hooks/run pre-bash-safety.sh",
             "name": "agentskel-pre-bash-safety",
             "description": "Block destructive shell commands (agentskel's shared rule engine; runs first)."
           },
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .gemini/hooks/run not found above $PWD - pre-commit-check.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .gemini/hooks/run pre-commit-check.sh",
+            "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-commit-check.sh did not run - no .gemini/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-commit-check.sh did not run - cannot enter $d\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; exec .gemini/hooks/run pre-commit-check.sh",
             "name": "agentskel-pre-commit",
             "description": "Block git commit if a skill/workflow description in the commit exceeds 1024 chars; skeleton repo: VERSION consistency."
           },
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .gemini/hooks/run not found above $PWD - pre-memory-push.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .gemini/hooks/run pre-memory-push.sh",
+            "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-memory-push.sh did not run - no .gemini/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-memory-push.sh did not run - cannot enter $d\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; exec .gemini/hooks/run pre-memory-push.sh",
             "name": "agentskel-pre-memory-push",
             "description": "Auto-pull --rebase before any push to ai-memory to prevent non-fast-forward errors."
           }
@@ -29,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .gemini/hooks/run not found above $PWD - pre-edit-check.sh skipped\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .gemini/hooks/run pre-edit-check.sh",
+            "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-edit-check.sh did not run - no .gemini/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-edit-check.sh did not run - cannot enter $d\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; exec .gemini/hooks/run pre-edit-check.sh",
             "name": "agentskel-pre-edit",
             "description": "Advisory plan-gate reminder before any file edit."
           }
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .gemini/hooks/run not found above $PWD - stop-verify.sh skipped\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .gemini/hooks/run stop-verify.sh",
+            "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: stop-verify.sh did not run - no .gemini/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: stop-verify.sh did not run - cannot enter $d\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; exec .gemini/hooks/run stop-verify.sh",
             "name": "agentskel-stop-verify",
             "description": "Block stop if uncommitted project or .memory/ changes remain \u2014 surfaces task-completion."
           }

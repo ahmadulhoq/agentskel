@@ -50,17 +50,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-bash-safety.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .claude/hooks/run pre-bash-safety.sh"
           },
           {
             "type": "command",
             "if": "Bash(git*commit*)",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - pre-commit-check.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-commit-check.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-commit-check.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-commit-check.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .claude/hooks/run pre-commit-check.sh"
           },
           {
             "type": "command",
             "if": "Bash(git*push*ai-memory*)",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - pre-memory-push.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-memory-push.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-memory-push.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-memory-push.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .claude/hooks/run pre-memory-push.sh"
           }
         ]
       },
@@ -69,7 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - pre-edit-check.sh skipped\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-edit-check.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-edit-check.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-edit-check.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .claude/hooks/run pre-edit-check.sh"
           }
         ]
       },
@@ -78,7 +78,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - pre-edit-check.sh skipped\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-edit-check.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-edit-check.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-edit-check.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .claude/hooks/run pre-edit-check.sh"
           }
         ]
       }
@@ -88,7 +88,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - stop-verify.sh skipped\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run stop-verify.sh"
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: stop-verify.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: stop-verify.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .claude/hooks/run stop-verify.sh"
           }
         ]
       }

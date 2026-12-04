@@ -3,8 +3,12 @@
 #
 # Every hook entry in every tool config invokes this, not the hook directly:
 #
-#   d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && exit 2; \
-#     d=${d%/*}; d=${d:-/}; done; cd "$d" && exec .claude/hooks/run <hook> "$@"
+#   d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && { echo
+#   "agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above
+#   $PWD (if this is an agentskel project, reinstall its hooks:
+#   sync-skeleton Step 5o)" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd
+#   "$d" 2>/dev/null || { echo "agentskel: pre-bash-safety.sh did not run -
+#   cannot enter $d" >&2; exit 0; }; exec .claude/hooks/run <hook> "$@"
 #
 # Why the finder lives in the config and the rest lives here: a tool runs its
 # hook command from the SESSION'S CURRENT FOLDER, so the config string is the
@@ -26,16 +30,23 @@
 # answers nothing at all when git refuses the directory over `safe.directory`
 # or predates --path-format. The walk-up has none of those failure modes.
 #
-# Not found anywhere up the tree: the finder in the config prints why on
-# stderr and exits 2, which blocks. A missing guard must never mean an allowed
-# command, and it must never be silent either — a block with no reason reads as
-# an unexplained failure and invites a retry loop.
+# Not found anywhere up the tree: the finder in the config says so on stderr
+# and ALLOWS, in that tool's own contract (exit 0 for Claude Code, Codex and
+# Windsurf; {"decision":"allow"} for Gemini; {"permission":"allow"} for
+# Cursor). It is tempting to make that a block. Don't: a session whose folder
+# has no dispatcher above it would then have every command denied, including
+# the `cd` that would get it back to the project — there is no way out from
+# inside the session, and v1.69.1 reproduced exactly that from a scratch
+# directory. A hook that cannot run says so loudly; it does not pretend to
+# enforce. What keeps a broken install from reaching anyone is validate.py
+# check 13, which refuses a config naming a file setup-skeleton never copies.
 #
-# Two hooks are exempt and exit 0 instead, in the finder and here alike:
-# stop-verify (a Stop hook that exits 2 refuses to let the session finish, so a
-# guard that cannot be found must not strand the user) and pre-edit-check
-# (advisory — the script itself only ever exits 0, so making its absence block
-# every edit would be a stricter rule than the hook it stands in for).
+# THIS file is reached only once the dispatcher itself was found, which means
+# the project is real and its hooks folder exists. A hook file missing from it
+# is a different situation, and still denies for guards (below) — stop-verify
+# and pre-edit-check excepted, since a Stop hook that denies refuses to let the
+# session finish and pre-edit-check is advisory. That asymmetry with the finder
+# is deliberate and tracked (BL-020).
 set -uo pipefail
 
 HOOK=${1:-}
