@@ -32,6 +32,11 @@
 # Usage: bash hook-path-resolution.test.sh      (exit 0 = all pass)
 set -uo pipefail
 
+# A `cd` to a path that starts with neither / nor ./ consults CDPATH, and when
+# CDPATH is set `cd` ECHOES the directory it picked -- which lands inside every
+# $(cd ... && pwd) in this file and silently derails the run. Neutralise it.
+CDPATH=
+
 CORE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # core/claude-hooks
 REPO="$(cd "$CORE/../.." && pwd)"                       # repo root
 TMP=$(mktemp -d)
@@ -83,6 +88,9 @@ except Exception:
     print("BAD"); raise SystemExit
 print({"deny": "DENY", "allow": "ALLOW"}.get(d.get("permission"), "BAD"))' "$3" ;;
         .gemini)
+            # Gemini's PRE-tool contract. Its post-tool (AfterAgent) hooks deny
+            # with {"decision":"deny"} instead; only ALLOW is asserted here, so
+            # that difference does not arise -- do not reuse this arm for one.
             if [ "$2" = 2 ] && [ -z "$3" ]; then echo DENY
             elif [ "$2" = 0 ] && [ "$3" = '{"decision":"allow"}' ]; then echo ALLOW
             else echo BAD; fi ;;
@@ -115,6 +123,11 @@ PY
 # The hook name is the dispatcher's argument in the `exec` clause. It is NOT
 # the last word of the command -- the command continues past it into the
 # not-found branches.
+# The canonical definition of a hook command's shape is scripts/validate.py
+# check 13, which asserts the walk-up test, the message and the exec all name
+# the same folder and hook. Parsers here must stay consistent with it: the
+# weakest copy decides whether a check runs at all, which is how this suite
+# once reported a full pass with a whole section doing nothing.
 hookname() { echo "$1" | sed -n 's/.*exec \.[a-z]*\/hooks\/run \([A-Za-z0-9._-]*\).*/\1/p'; }
 
 PROJ="$TMP/proj"
@@ -236,25 +249,39 @@ done
 
 echo "== the dispatcher's own missing-hook branch"
 # The cases above always create the stub first, so they never reach this code.
-# Flipping its two arms, or deleting the case block, must not stay green.
+# Since the third review pass the dispatcher ALLOWS when a hook file is missing
+# -- for the same reason the finder does, plus one the finder does not have:
+# the same file is installed into every tool's folder, so a bare exit 2 there
+# was a hook ERROR under Cursor and Gemini, i.e. a fail-open that reported
+# itself as fail-closed.
 MT="$TMP/empty-hooks"
 mkdir -p "$MT"
 cp "$REPO/core/claude-hooks/run" "$MT/run"; chmod +x "$MT/run"
-for h in pre-bash-safety.sh pre-commit-check.sh pre-memory-push.sh nope.sh; do
-    "$MT/run" "$h" </dev/null >/dev/null 2>&1; rc=$?
-    if [ "$rc" = 2 ]; then ok
-    else bad "dispatcher: missing guard '$h' exited $rc, expected 2 (absent must mean block)"; fi
+for h in pre-bash-safety.sh pre-commit-check.sh pre-memory-push.sh stop-verify.sh \
+         pre-edit-check.sh nope.sh "" "../escape.sh" "sub/dir.sh" ".hidden"; do
+    out=$("$MT/run" "$h" </dev/null 2>/dev/null); rc=$?
+    err=$("$MT/run" "$h" </dev/null 2>&1 >/dev/null)
+    if [ "$rc" != 0 ]; then
+        bad "dispatcher: missing '$h' exited $rc, expected 0 (it must not brick the session)"
+    elif [ -n "$out" ]; then
+        bad "dispatcher: missing '$h' wrote '$out' to stdout under .claude (expected nothing)"
+    elif [ -z "$err" ]; then
+        bad "dispatcher: missing '$h' said nothing on stderr"
+    else
+        ok
+    fi
 done
-for h in stop-verify.sh pre-edit-check.sh; do
-    "$MT/run" "$h" </dev/null >/dev/null 2>&1; rc=$?
-    if [ "$rc" = 0 ]; then ok
-    else bad "dispatcher: missing '$h' exited $rc, expected 0 (must not strand the session or block an edit)"; fi
-done
-# A hook name that is not a bare filename could reach outside the hooks folder.
-for h in "" "../escape.sh" "sub/dir.sh" ".hidden"; do
-    "$MT/run" "$h" </dev/null >/dev/null 2>&1; rc=$?
-    if [ "$rc" = 2 ]; then ok
-    else bad "dispatcher: invalid hook name '$h' exited $rc, expected 2"; fi
+# ...and it says "allow" in the contract of whichever tool it was installed
+# into, which it reads off its own path.
+for t in cursor gemini; do
+    mkdir -p "$TMP/t/.$t/hooks"
+    cp "$REPO/core/claude-hooks/run" "$TMP/t/.$t/hooks/run"; chmod +x "$TMP/t/.$t/hooks/run"
+    out=$("$TMP/t/.$t/hooks/run" nope.sh </dev/null 2>/dev/null); rc=$?
+    case "$t:$out" in
+        "cursor:{\"permission\":\"allow\"}"|"gemini:{\"decision\":\"allow\"}")
+            [ "$rc" = 0 ] && ok || bad "dispatcher under .$t: exit $rc, expected 0" ;;
+        *) bad "dispatcher under .$t: stdout '$out' is not that tool's allow" ;;
+    esac
 done
 
 # A suite that runs zero cases must not report success. If python3 is missing
@@ -262,8 +289,8 @@ done
 # "0 passed, 0 failed" would otherwise exit 0 -- green having tested nothing.
 #   29 unique commands x (6 folders + 1 stale-CLAUDE_PROJECT_DIR) = 203
 #   + 29 broken-install + 29 outside                             =  58
-#   + 2 dispatchers x 3 stdin + 10 dispatcher branch              =  16
-EXPECTED=277
+#   + 2 dispatchers x 3 stdin + 12 dispatcher branch              =  18
+EXPECTED=279
 echo
 echo "$pass passed, $fail failed"
 ran=$((pass+fail))

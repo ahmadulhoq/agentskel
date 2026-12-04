@@ -15,6 +15,11 @@
 #   EXPECT_NO_ASK=1 bash pre-bash-safety.test.sh <installed wrapper>
 set -uo pipefail
 
+# A `cd` to a path that starts with neither / nor ./ consults CDPATH, and when
+# CDPATH is set `cd` ECHOES the directory it picked -- which lands inside every
+# $(cd ... && pwd) in this file and silently derails the run. Neutralise it.
+CDPATH=
+
 CORE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS=("$@")
 [ ${#TOOLS[@]} -eq 0 ] && TOOLS=(gemini cursor windsurf codex)
@@ -150,6 +155,8 @@ for t in tools:
     # nothing else. (Matching the last word passed while the command ended in
     # `exit 0`; matching a bare substring passed while the exec named another
     # tool's dispatcher.)
+    # Canonical shape: scripts/validate.py check 13, which asserts the walk-up
+    # test, the message and the exec all name the same folder and hook.
     m = re.search(r"exec (\.[a-z]+)/hooks/run ([\w.-]+)", cmd)
     if not m:
         bad.append(f"{t}: first shell hook has no exec clause: {cmd!r}")

@@ -17,6 +17,11 @@
 # against the installed hook one directory up. The upstream cases are
 # unchanged; the section marked MCU-Watchlist covers the project's own rules.
 set -uo pipefail
+
+# A `cd` to a path that starts with neither / nor ./ consults CDPATH, and when
+# CDPATH is set `cd` ECHOES the directory it picked -- which lands inside every
+# $(cd ... && pwd) in this file and silently derails the run. Neutralise it.
+CDPATH=
 HOOK="${1:-$(dirname "${BASH_SOURCE[0]}")/pre-bash-safety.sh}"
 # Absolute, so the remote-delete cases (which cd into a temp repo) still find
 # it when a relative path is passed.

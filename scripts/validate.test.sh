@@ -10,6 +10,11 @@
 #
 # Usage: bash scripts/validate.test.sh    (exit 0 = all pass)
 set -uo pipefail
+
+# A `cd` to a path that starts with neither / nor ./ consults CDPATH, and when
+# CDPATH is set `cd` ECHOES the directory it picked -- which lands inside every
+# $(cd ... && pwd) in this file and silently derails the run. Neutralise it.
+CDPATH=
 export PYTHONDONTWRITEBYTECODE=1
 
 VALIDATE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/validate.py"
