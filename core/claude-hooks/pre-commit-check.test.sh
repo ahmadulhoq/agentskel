@@ -13,6 +13,11 @@
 # there too (e.g. docker run --rm -v "$PWD":/w -w /w ubuntu:24.04 ...).
 set -uo pipefail
 
+# A `cd` to a path that starts with neither / nor ./ consults CDPATH, and when
+# CDPATH is set `cd` ECHOES the directory it picked -- which lands inside every
+# $(cd ... && pwd) in this file and silently derails the run. Neutralise it.
+CDPATH=
+
 CORE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECKER="$CORE/claude-hooks/check-skill-descriptions.py"
 VARIANTS=("$@")
@@ -160,6 +165,11 @@ echo "== memory branch (fault 7: skip is about the target checkout, not .memory 
 skill "$MAIN" $S "$LONG"; g "$MAIN" add $S
 expect BLOCK "main checkout with .memory mounted on ai-memory is still checked" "$MAIN" 'git commit -m "probe"'
 clean "$MAIN"
+# These three exercise check-skill-descriptions.py's OWN target detection: it
+# parses the command, sees the commit lands on ai-memory, and skips. They do
+# not exercise the ai-memory skip further down the hook, which guards the
+# skeleton-only checks -- that needs the .memory/CONFIG.md fixture, and has its
+# own section below.
 skill "$MEM" $S "$LONG"; g "$MEM" add $S
 expect ALLOW "commit in the ai-memory checkout (cd .memory) is skipped" "$MAIN" 'cd .memory && git commit -m "agent: x"'
 expect ALLOW "commit in the ai-memory checkout (git -C .memory) is skipped" "$MAIN" 'git -C .memory commit -m "agent: x"'
@@ -195,6 +205,60 @@ clean "$MAIN"
 g "$MAIN" rm -q VERSION README.md MASTER_PLAN.md; g "$MAIN" commit -m "drop markers"
 rm "$MEM/CONFIG.md"
 
+echo "== memory commits are skipped even while the PROJECT would fail"
+# The ai-memory skip guards the SKELETON-ONLY checks, and those only fire when
+# .memory/CONFIG.md says `Skeleton Path | . |`. Without that fixture a
+# "memory commit is skipped" case passes whether the skip fires or not, so the
+# control case below is what makes the rest of this section mean anything.
+#
+# From v1.69.1 the hook always runs AT THE PROJECT ROOT, however deep the
+# session sits, so `git branch --show-current` reports the PROJECT branch even
+# for a commit landing on ai-memory -- and the skip stopped firing for a
+# session working inside .memory/. Before v1.69.1 the hook never ran from there
+# at all (exit 127), so this case did not exist.
+printf '| Field | Value |\n|---|---|\n| Skeleton Path | . |\n' > "$MEM/CONFIG.md"
+echo 1.0.0 > "$MAIN/VERSION"
+printf '# x\n**v1.0.0** — see CHANGELOG\n' > "$MAIN/README.md"
+printf '> Corresponds to: agentskel v1.0.0\n' > "$MAIN/MASTER_PLAN.md"
+g "$MAIN" add VERSION README.md MASTER_PLAN.md; g "$MAIN" commit -m "skeleton markers"
+printf '# x\n**v0.9.0** — see CHANGELOG\n' > "$MAIN/README.md"; g "$MAIN" add README.md
+expect BLOCK "control: the project IS checked while its markers disagree" "$MAIN" 'git commit -m "probe"'
+expect ALLOW "memory commit (cd .memory) skipped despite the project failing" "$MAIN" 'cd .memory && git commit -m "agent: x"'
+expect ALLOW "memory commit (git -C .memory) skipped despite the project failing" "$MAIN" 'git -C .memory commit -m "agent: x"'
+expect ALLOW "memory commit (absolute cd) skipped despite the project failing" "$MAIN" "cd $MEM && git commit -m \"agent: x\""
+# The mirror image: a session sitting in .memory/ whose command targets the
+# PROJECT must still be checked. Reading the session's branch alone would skip
+# it -- a bypass, not a skip.
+for v in "${VARIANTS[@]}"; do
+    json=$(hook_json "$v" "$MEM" "cd $MAIN && git commit -m \"release\"")
+    out=$(cd "$MAIN" && printf '%s' "$json" | bash "$TMP/hooks-$v/pre-commit-check.sh" 2>&1)
+    rc=$?
+    if [ "$rc" = 2 ] || { [ "$v" = cursor ] && printf '%s' "$out" | grep -q '"permission": *"deny"'; }; then
+        PASS=$((PASS + 1))
+    else
+        FAIL=$((FAIL + 1))
+        echo "FAIL [$v] 'cd <project> && git commit' from the .memory/ worktree was SKIPPED"
+    fi
+done
+# A session sitting IN the worktree. `expect` runs the hook in the session's
+# own folder, where the branch reads ai-memory anyway, so it cannot cover this:
+# the hook must be run at the PROJECT ROOT with the session's cwd reported on
+# stdin, which is what v1.69.1 actually does.
+for v in "${VARIANTS[@]}"; do
+    json=$(hook_json "$v" "$MEM" 'git commit -m "agent: x"')
+    out=$(cd "$MAIN" && printf '%s' "$json" | bash "$TMP/hooks-$v/pre-commit-check.sh" 2>&1)
+    rc=$?
+    if [ "$rc" = 2 ] || { [ "$v" = cursor ] && printf '%s' "$out" | grep -q '"permission": *"deny"'; }; then
+        FAIL=$((FAIL + 1))
+        echo "FAIL [$v] bare 'git commit' from the .memory/ worktree was judged by the project repo"
+    else
+        PASS=$((PASS + 1))
+    fi
+done
+clean "$MAIN"
+g "$MAIN" rm -q VERSION README.md MASTER_PLAN.md; g "$MAIN" commit -m "drop markers 2"
+rm "$MEM/CONFIG.md"
+
 echo "== fail-open"
 skill "$MAIN" $S "$LONG"; g "$MAIN" add $S
 for v in "${VARIANTS[@]}"; do mv "$TMP/hooks-$v/check-skill-descriptions.py" "$TMP/hooks-$v/.x" 2>/dev/null || true; done
@@ -212,21 +276,45 @@ core = sys.argv[1]
 cmds = ['git commit -m "x"', 'git -C /some/dir commit -m "x"', 'git -c user.name=a commit -am "x"']
 regex_only = ['cd /some/dir && git commit -m "x"']
 bad = []
+
+# Which hook an entry runs is the dispatcher's argument in the `exec` clause.
+# It is NOT the end of the command: since v1.69.1 the command continues past
+# the exec into the not-found branches. Matching on `endswith` silently found
+# nothing, and an empty result read as "no problems" -- the suite reported
+# 145/145 while this whole section did nothing.
+# Canonical shape: scripts/validate.py check 13, which asserts the walk-up
+# test, the message and the exec all name the same folder and hook.
+EXEC = re.compile(r"exec \.[a-z]+/hooks/run ([\w.-]+)")
+def hook_of(h):
+    m = EXEC.search(h.get("command", ""))
+    return m.group(1) if m else None
+
 claude = json.load(open(f"{core}/claude-hooks/settings.json"))
-pats = [h["if"][5:-1] for e in claude["hooks"]["PreToolUse"] for h in e["hooks"]
-        if h["command"].endswith("pre-commit-check.sh") and "if" in h]
+entries = [h for e in claude["hooks"]["PreToolUse"] for h in e["hooks"]
+           if hook_of(h) == "pre-commit-check.sh"]
+if not entries:
+    bad.append("claude: no pre-commit-check.sh entry found in PreToolUse")
+pats = [h["if"][5:-1] for h in entries if "if" in h]
+if entries and not pats:
+    bad.append("claude: the pre-commit-check.sh entry has no `if` filter")
 for c in cmds:
     if pats and not any(fnmatch.fnmatchcase(c, p) for p in pats):
         bad.append(f"claude if={pats} misses: {c}")
 for tool, event in (("cursor", "beforeShellExecution"), ("windsurf", "pre_run_command")):
     cfg = json.load(open(f"{core}/{tool}-hooks/hooks.json"))
-    m = [h.get("matcher") for h in cfg["hooks"][event] if h["command"].endswith("pre-commit-check.sh")][0]
+    ms = [h.get("matcher") for h in cfg["hooks"][event] if hook_of(h) == "pre-commit-check.sh"]
+    if not ms:
+        bad.append(f"{tool}: no pre-commit-check.sh entry found under {event}")
+        continue
+    if not ms[0]:
+        bad.append(f"{tool}: the pre-commit-check.sh entry has no matcher")
+        continue
     for c in cmds + regex_only:
-        if not re.search(m.replace("[[:space:]]", r"\s").replace("[:space:]", r"\s"), c):
-            bad.append(f"{tool} matcher {m!r} misses: {c}")
+        if not re.search(ms[0].replace("[[:space:]]", r"\s").replace("[:space:]", r"\s"), c):
+            bad.append(f"{tool} matcher {ms[0]!r} misses: {c}")
 print("\n".join(bad))
 PY
-)
+) || TRIG_OUT="the trigger checker itself failed to run (see the traceback above)"
 if [ -z "$TRIG_OUT" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); echo "FAIL triggers:"; echo "$TRIG_OUT"; fi
 
 echo

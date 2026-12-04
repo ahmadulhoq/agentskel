@@ -3,25 +3,25 @@
   "hooks": {
     "pre_run_command": [
       {
-        "command": ".windsurf/hooks/pre-bash-safety.sh"
+        "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .windsurf/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .windsurf/hooks/run pre-bash-safety.sh"
       },
       {
-        "command": ".windsurf/hooks/pre-commit-check.sh",
+        "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-commit-check.sh did not run - no .windsurf/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-commit-check.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .windsurf/hooks/run pre-commit-check.sh",
         "matcher": "git.*commit"
       },
       {
-        "command": ".windsurf/hooks/pre-memory-push.sh",
+        "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-memory-push.sh did not run - no .windsurf/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-memory-push.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .windsurf/hooks/run pre-memory-push.sh",
         "matcher": "git[[:space:]].*push.*ai-memory"
       }
     ],
     "pre_write_code": [
       {
-        "command": ".windsurf/hooks/pre-edit-check.sh"
+        "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-edit-check.sh did not run - no .windsurf/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-edit-check.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .windsurf/hooks/run pre-edit-check.sh"
       }
     ],
     "post_cascade_response": [
       {
-        "command": ".windsurf/hooks/stop-verify.sh"
+        "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: stop-verify.sh did not run - no .windsurf/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: stop-verify.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .windsurf/hooks/run stop-verify.sh"
       }
     ]
   }

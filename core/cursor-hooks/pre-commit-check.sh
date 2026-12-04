@@ -81,8 +81,37 @@ CMD_STRUCT=$(echo "$COMMAND" | sed -E 's/-m[[:space:]]+"[^"]*"//g; s/-m[[:space:
 # target, not about `.memory/` existing: pre-v1.68.0 also skipped whenever
 # `git -C .memory branch` said ai-memory, which is true in every main checkout.
 BRANCH=$(git branch --show-current 2>/dev/null || echo "")
-if [ "$BRANCH" = "ai-memory" ] || \
-   echo "$CMD_STRUCT" | grep -qE '(^|[[:space:];&|])cd[[:space:]]+\.memory(/|[[:space:]]|$)|git[[:space:]]+-C[[:space:]]+\.memory(/|[[:space:]]|$)'; then
+
+# From v1.69.1 every hook runs AT THE PROJECT ROOT, however deep the session
+# sits -- so $BRANCH is the project's branch even when the agent is working
+# inside the .memory/ worktree, and this skip stopped firing for it. (Before
+# v1.69.1 the hook simply never ran from there: exit 127.) Ask the session's
+# own folder what branch it is on as well; that is the checkout the commit
+# actually lands in.
+SESSION_CWD=$(printf '%s' "$INPUT" | python3 -I -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    print(""); raise SystemExit
+print(d.get("cwd") or (d.get("tool_info") or {}).get("cwd") or "")
+' 2>/dev/null || echo "")
+# ...but ONLY when the command names no other directory. `cd <project> && git
+# commit` issued from inside .memory/ targets the PROJECT, and reading the
+# session's branch there would skip every check -- the mirror image of the
+# fault this skip exists to avoid (verified: with this condition removed, that
+# command exits 0 instead of being checked). When the command does name a
+# directory, the patterns below decide, as they always did.
+CWD_BRANCH=""
+if [ -n "$SESSION_CWD" ] && [ -d "$SESSION_CWD" ] && \
+   ! echo "$CMD_STRUCT" | grep -qE '(^|[[:space:];&|])(cd[[:space:]]|pushd[[:space:]]|git[[:space:]]+(-C|--git-dir|--work-tree)[[:space:]=])'; then
+    CWD_BRANCH=$(git -C "$SESSION_CWD" branch --show-current 2>/dev/null || echo "")
+fi
+
+# The path patterns also accept a prefix, so an absolute `cd /abs/path/.memory`
+# is recognised, not only the bare relative form.
+if [ "$BRANCH" = "ai-memory" ] || [ "$CWD_BRANCH" = "ai-memory" ] || \
+   echo "$CMD_STRUCT" | grep -qE '(^|[[:space:];&|])cd[[:space:]]+([^[:space:];&|]*/)?\.memory(/|[[:space:]]|$)|git[[:space:]]+-C[[:space:]]+([^[:space:];&|]*/)?\.memory(/|[[:space:]]|$)'; then
     allow
 fi
 

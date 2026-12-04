@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# agentskel hook dispatcher (v1.69.1, BL-015).
+#
+# Every hook entry in every tool config invokes this, not the hook directly.
+# The Claude Code form of that entry is:
+#
+#   d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && { echo
+#   "agentskel: <hook> did not run - no .claude/hooks/run above $PWD (if this
+#   is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)" >&2;
+#   exit 0; }; d=${d%/*}; d=${d:-/}; done; cd "$d" 2>/dev/null || { echo
+#   "agentskel: <hook> did not run - cannot enter $d" >&2; exit 0; }; exec
+#   .claude/hooks/run <hook>
+#
+# Why the finder lives in the config and the rest lives here: a tool runs its
+# hook command from the SESSION'S CURRENT FOLDER, so the config string is the
+# one part that cannot assume where it is. It walks up to the project root
+# using shell builtins only — no git, no forks, no environment variable — then
+# cd's there and hands over. Everything after that point can be written once,
+# here, instead of 31 times across six JSON files.
+#
+# That `cd` is the half that is easy to miss. Resolving only the script's PATH
+# makes the hook runnable from a subfolder but leaves it reading the WRONG
+# repository: stop-verify would call a dirty .memory/ worktree "uncommitted
+# project files" and block every stop, and `[ -d .memory ]` is false from any
+# subfolder, so the memory check would silently pass. The hooks are written to
+# run at the project root; this guarantees they do.
+#
+# Why walk up rather than ask git: `git rev-parse` answers the wrong thing
+# inside a nested repository (a submodule or a vendored clone resolves to
+# ITSELF, so the hook is not found and the command runs unchecked), and it
+# answers nothing at all when git refuses the directory over `safe.directory`
+# or predates --path-format. The walk-up has none of those failure modes.
+#
+# WHEN A HOOK CANNOT RUN, SAY SO AND ALLOW — here and in the finder alike.
+# It is tempting to make this a block. Don't. A session whose folder has no
+# dispatcher above it, or whose hooks folder is missing a file, would then have
+# every command denied, including the `cd` that would get it back to the
+# project: there is no way out from inside the session. v1.69.1 reproduced
+# exactly that. Two further reasons this is not merely a preference:
+#
+#   - A bare `exit 2` is not a deny for every tool. Cursor denies with JSON on
+#     stdout and exit 0, so a non-zero exit is a hook ERROR there. A dispatcher
+#     that "blocked" by exiting 2 was failing OPEN under Cursor and Gemini
+#     while reporting itself as fail-closed.
+#   - What keeps a broken install from reaching anyone is scripts/validate.py
+#     check 13, which refuses a config naming any file setup-skeleton does not
+#     install, plus the dispatcher-present checks in both install workflows.
+#     None of that existed when BL-015 shipped; a runtime block was standing in
+#     for it, badly.
+set -uo pipefail
+
+HOOK=${1:-}
+[ -n "$HOOK" ] && shift
+
+# This script's own folder. NOT $(cd "$(dirname ...)" && pwd): the finder
+# invokes us by the relative path `.<tool>/hooks/run`, and `cd` on a path that
+# starts with neither / nor ./ consults CDPATH — which, when set, makes `cd`
+# ECHO the directory it picked, so the command substitution captures two lines
+# and every hook afterwards looks missing. Parameter expansion cannot do that,
+# and costs no subprocess.
+case ${BASH_SOURCE[0]} in
+    */*) DIR=${BASH_SOURCE[0]%/*} ;;
+    *)   DIR=. ;;
+esac
+
+# How THIS tool says "allow". The finder encodes the same thing for its own
+# not-found case; here it is read off our install path, the only thing that
+# distinguishes one copy of this file from another.
+allow() {
+    case $DIR in
+        *.cursor/hooks) printf '{"permission":"allow"}\n' ;;
+        *.gemini/hooks) printf '{"decision":"allow"}\n' ;;
+    esac
+    exit 0
+}
+
+# Anything but a bare filename is a caller bug, and resolving it could reach
+# outside the hooks folder.
+case $HOOK in
+    "" | */* | .* )
+        echo "agentskel: hook dispatcher called with an invalid hook name: '${HOOK}'" >&2
+        allow
+        ;;
+esac
+
+TARGET="$DIR/$HOOK"
+
+if [ ! -x "$TARGET" ]; then
+    echo "agentskel: $HOOK did not run - missing or not executable at $TARGET; reinstall this project's hooks (sync-skeleton Step 5o)" >&2
+    allow
+fi
+
+exec "$TARGET" "$@"

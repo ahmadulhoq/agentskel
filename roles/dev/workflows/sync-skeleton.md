@@ -220,14 +220,14 @@ Copilot's prompt files at `.github/prompts/*.prompt.md`.
 
 | Tool | Hook scripts | Settings/config |
 |---|---|---|
-| `claude` | `.claude/hooks/` — `pre-bash-safety.sh`, `pre-commit-check.sh`, `pre-memory-push.sh`, `pre-edit-check.sh`, `stop-verify.sh` | `.claude/settings.json` |
+| `claude` | `.claude/hooks/` — `run` (the dispatcher; `chmod +x` it — the `*.sh` globs do not match it), `pre-bash-safety.sh`, `pre-commit-check.sh`, `pre-memory-push.sh`, `pre-edit-check.sh`, `stop-verify.sh` | `.claude/settings.json` |
 | `antigravity` | `.gemini/hooks/` — same 4 (Gemini-format: JSON stdin/stdout, `BeforeTool`/`AfterAgent` events) | `.gemini/settings.json` |
 | `cursor` | `.cursor/hooks/` — same 4 (Cursor-format: `command` at stdin root, JSON `{permission,user_message,agent_message}` on stdout) | **`.cursor/hooks.json`** at workspace root (NOT `.cursor/hooks/`) |
 | `windsurf` | `.windsurf/hooks/` — 4 scripts from `core/windsurf-hooks/` (Windsurf-format: reads `tool_info.command_line` / `tool_info.file_path` from stdin; exit-code based) | `.windsurf/hooks.json` at workspace root; uses `pre_run_command` / `pre_write_code` / `post_cascade_response` |
 | `copilot` | none — Copilot has no hooks concept | none |
 | `codex` | `.codex/hooks/` — same 3 | `.codex/hooks.json` |
 
-Every tool's hook directory except Copilot's also gets the destructive-command hook (v1.69.0): for `claude`, `pre-bash-safety.sh` + `pre-bash-heredocs.py` + `pre-bash-commands.py` from `core/claude-hooks/`; for every other tool, that tool's wrapper `core/<tool>-hooks/pre-bash-safety.sh` plus `core/claude-hooks/pre-bash-safety.sh` installed as `pre-bash-safety-engine.sh` and the same two helpers. See Step 5n.
+Every tool's hook directory except Copilot's also gets `core/claude-hooks/run` — the dispatcher every config entry invokes (v1.69.1) — which must be copied **and `chmod +x`'d by name** on every refresh, since a dispatcher that is stale, missing or non-executable makes every hook in that tool silently not run. It also gets the destructive-command hook (v1.69.0): for `claude`, `pre-bash-safety.sh` + `pre-bash-heredocs.py` + `pre-bash-commands.py` from `core/claude-hooks/`; for every other tool, that tool's wrapper `core/<tool>-hooks/pre-bash-safety.sh` plus `core/claude-hooks/pre-bash-safety.sh` installed as `pre-bash-safety-engine.sh` and the same two helpers. See Step 5n.
 
 Every tool's hook directory except Copilot's also gets `check-skill-descriptions.py`, copied from `core/claude-hooks/` (one source for all tools, since v1.68.0).
 
@@ -591,9 +591,11 @@ For any project whose recorded skeleton version is between v1.66.0 and v1.66.0 (
 
 3. **Wire the hook into `.claude/settings.json` `PreToolUse.Bash.hooks`.** Add an unconditional entry at the top of the Bash hooks array:
    ```json
-   { "type": "command", "command": ".claude/hooks/pre-bash-safety.sh" }
+   { "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .claude/hooks/run pre-bash-safety.sh" }
    ```
    It must run BEFORE the existing `pre-commit-check.sh` and `pre-memory-push.sh` hooks so destructive patterns are blocked regardless of which subsequent hook would run.
+
+   **The dispatcher must exist before this rewrite lands.** The command above runs `.<tool>/hooks/run`; until Step 5o item 1 has copied it, every entry you write here walks to `/`, warns on stderr and allows. If this sync goes to v1.69.1 or later, do Step 5o item 1 first, then come back — a sync interrupted between the two leaves a project whose hooks are all wired and none of them run, which looks exactly like a working install.
 
 4. **Cross-tool coverage.** Do NOT copy the Claude script into another tool's folder: it reads Claude's JSON (`tool_input.command`), so under Cursor or Windsurf it sees an empty command and allows everything (corrected in v1.69.0; pre-v1.69.0 this step said to copy it). The other tools get the safety hook through their own wrappers in **Step 5n**. Copilot has no hooks; enforcement there is behavioral only.
 
@@ -675,7 +677,7 @@ The 1024-char skill-description check in every tool's `pre-commit-check.sh` neve
 
    If the existing value is not the old default (the project customised it), do not overwrite it — tell the user what the skeleton default is now and why (`git -C <dir> commit` must reach the hook).
 
-3. **Replace `pre-bash-safety.sh`** (Claude Code only). Copy `core/claude-hooks/pre-bash-safety.sh` → `.claude/hooks/pre-bash-safety.sh`, `chmod +x`. If this sync also goes to v1.69.0 or later, do Step 5n as well: from v1.69.0 the hook needs its two helpers next to it, and without them it blocks every `rm` and `git branch` delete. If the file did not exist yet, this is the pre-v1.68.0 setup-skeleton gap (the settings template wired a script setup never copied) — installing it now is the fix. Confirm `.claude/settings.json` lists it as the first `PreToolUse` Bash hook (Step 5k item 3).
+3. **Replace `pre-bash-safety.sh`** (Claude Code only). Copy `core/claude-hooks/pre-bash-safety.sh` → `.claude/hooks/pre-bash-safety.sh`, `chmod +x`. If this sync also goes to v1.69.0 or later, do Step 5n as well: from v1.69.0 the hook needs its two helpers next to it, and without them it blocks every `rm` and `git branch` delete. If the file did not exist yet, this is the pre-v1.68.0 setup-skeleton gap (the settings template wired a script setup never copied) — installing it now is the fix. Confirm `.claude/settings.json` lists it as the first `PreToolUse` Bash hook. **Use the command form from Step 5o.** Step 5k item 3 already shows it. If you are working from a copy of this workflow older than v1.69.1, ignore its bare relative path: a bare path means the hook is not found from any folder but the repo root.
 
 4. **Run both suites from the skeleton against the installed hooks** — do not mark this done on a visual diff (these hooks fail open, so a broken one is silent):
    ```bash
@@ -725,13 +727,15 @@ v1.69.0 replaces `pre-bash-safety.sh` with the version MCU-Watchlist developed o
    `chmod +x` the `.sh` files.
 
 2. **Wire the wrappers** (these files are not overwritten by sync, so add one entry each; it must come first and have no matcher, so it sees every shell command):
-   - `.gemini/settings.json`: first hook under the `BeforeTool` entry with `"matcher": "run_shell_command"`: `{ "type": "command", "command": ".gemini/hooks/pre-bash-safety.sh", "name": "agentskel-pre-bash-safety" }`.
-   - `.cursor/hooks.json`: first entry of `beforeShellExecution`: `{ "command": ".cursor/hooks/pre-bash-safety.sh" }`.
-   - `.windsurf/hooks.json`: first entry of `pre_run_command`: `{ "command": ".windsurf/hooks/pre-bash-safety.sh" }`.
-   - `.codex/hooks.json`: first hook under the `PreToolUse` entry with `"matcher": "Bash"`: `{ "type": "command", "command": ".codex/hooks/pre-bash-safety.sh" }`.
+   - `.gemini/settings.json`: first hook under the `BeforeTool` entry with `"matcher": "run_shell_command"`: `{ "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .gemini/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; exec .gemini/hooks/run pre-bash-safety.sh", "name": "agentskel-pre-bash-safety" }`.
+   - `.cursor/hooks.json`: first entry of `beforeShellExecution`: `{ "command": "d=$PWD; while [ ! -x \"$d/.cursor/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .cursor/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; printf '{\"permission\":\"allow\"}\\n'; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; printf '{\"permission\":\"allow\"}\\n'; exit 0; }; exec .cursor/hooks/run pre-bash-safety.sh" }`.
+   - `.windsurf/hooks.json`: first entry of `pre_run_command`: `{ "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .windsurf/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .windsurf/hooks/run pre-bash-safety.sh" }`.
+   - `.codex/hooks.json`: first hook under the `PreToolUse` entry with `"matcher": "Bash"`: `{ "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .codex/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .codex/hooks/run pre-bash-safety.sh" }`.
    - Claude Code: already wired since v1.66.1 (Step 5k item 3).
 
    Outside Claude Code, a merged remote-branch delete is **blocked** rather than asked: only Claude Code has a verified approval prompt that the agent cannot answer itself. Tell the user they run those deletes by hand.
+
+   **The dispatcher must exist before this rewrite lands.** The command above runs `.<tool>/hooks/run`; until Step 5o item 1 has copied it, every entry you write here walks to `/`, warns on stderr and allows. If this sync goes to v1.69.1 or later, do Step 5o item 1 first, then come back — a sync interrupted between the two leaves a project whose hooks are all wired and none of them run, which looks exactly like a working install.
 
 3. **Projects carrying MCU-Watchlist's local version** (`.claude/hooks/pre-bash-heredocs.py` already present, a `.claude/rules/repo-rules.md` rule saying not to overwrite the hook on sync). The skeleton's copy contains MCU-Watchlist's hook as of PR #179 (main 6aed1746: #164, #165, #167, #179), merged with agentskel's own v1.69.0 rules (gh, find / fd, any-case names, stored aliases, nested deletes) and a linear rm floor (MCU's `NEUTRAL_AWK` pass kept the hook past Claude Code's 600 s timeout on 160,000 hyphens). Its suite holds every MCU-Watchlist case. Overwrite all three files as in item 1. Then remove the "never overwrite on sync" carve-out from `repo-rules.md`, and the matching Intentional Deviations row in `.memory/CONFIG.md`. Run the project's own `.claude/hooks/tests/pre-bash-safety.test.sh` once against the overwritten hook. Expect failures only of these kinds, each an agentskel owner decision (2026-11-17), and nothing else:
    - `git checkout --theirs -- src/a.ts`, `git checkout --ours a.ts b.ts`, `git checkout --ours -- src/a.ts`: blocked (they overwrite the file);
@@ -748,6 +752,63 @@ v1.69.0 replaces `pre-bash-safety.sh` with the version MCU-Watchlist developed o
    bash [SKELETON_PATH]/core/claude-hooks/pre-bash-safety-tools.test.sh   # wrapper contracts, all four tools
    ```
    Then `diff` each installed engine and helper against its skeleton source, so you know the suites tested what is installed.
+
+5. **Restart the AI tool** so the changed hook config is reloaded.
+
+Include the project-file changes in the Step 6 commit; the Skeleton Version bump goes in the Step 5 memory commit.
+
+---
+
+## Step 5o — Migration: → v1.69.1 (hooks must be found, and must run at the project root)
+
+**Do NOT skip this for v1.69.0 projects — they have the fault.** Skip only at v1.69.1+, or where no hook config was ever installed. This is independent of which hook version a project runs: every skeleton that has ever shipped a hook config wrote the paths this way, so every project with hooks installed is affected.
+
+A tool runs its hook command from the session's **current folder**, not the project root. Every hook command the skeleton had shipped was a bare relative path (`.claude/hooks/pre-bash-safety.sh`). So whenever the session sits anywhere but the repo root — a subfolder, or the `.memory/` worktree — the shell cannot find the hook. It exits 127, which is **not** a blocking status, so the command runs with no check at all. Nothing is logged; the only sign is a block that never happens.
+
+Upstream MCU-Watchlist (PR #191, TD-024) replayed its history and found **479 of 3,584 commands** had gone unchecked this way.
+
+**Resolving the path alone is not enough** — that was the first attempt here, and it is a trap. The hooks read the repository relative to their working folder, so a hook that is found but runs in the wrong folder reads the wrong repository: `stop-verify` reports a dirty `.memory/` worktree as "uncommitted project files" and blocks every stop, `[ -d ".memory" ]` is false from any subfolder so the memory check silently passes, and `pre-commit-check` sees `git branch --show-current` as `ai-memory` and skips its checks entirely. The hook must be found **and** run at the project root.
+
+1. **Install the dispatcher, and make every copy executable.** Copy `[SKELETON_PATH]/core/claude-hooks/run` → `.claude/hooks/run`, and into every other installed tool's hook folder too (`.gemini/hooks/run`, `.cursor/hooks/run`, `.windsurf/hooks/run`, `.codex/hooks/run`) — each tool loads its own folder. Then `chmod +x` **each** copy by name:
+
+   ```bash
+   for t in claude gemini cursor windsurf codex; do
+     [ -d ".$t/hooks" ] && chmod +x ".$t/hooks/run"
+   done
+   ```
+
+   The `chmod +x .<tool>/hooks/*.sh` lines elsewhere do **not** match `run` — it has no extension — and the finder tests `-x`, so a dispatcher that is present but not executable behaves exactly like a missing one.
+
+2. **Rewrite every hook command.** In each installed config, replace the whole command with the finder below. Three things change per entry and must agree: the folder in the `-x` test, the folder and hook name in the `exec`, and the hook name in the message. The Claude Code form is:
+
+   ```
+   d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && { echo "agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd "$d" 2>/dev/null || { echo "agentskel: pre-bash-safety.sh did not run - cannot enter $d" >&2; exit 0; }; exec .claude/hooks/run pre-bash-safety.sh
+   ```
+
+   **If the dispatcher cannot be found, every entry warns on stderr and ALLOWS.** That is deliberate, and it is the one thing not to "fix" while copying. Denying there sounds safer and is not: a session whose folder has no dispatcher above it then has *every* command denied, including the `cd` that would get it back to the project — no way out but editing the config or restarting. It was reproduced that way during this release, from nothing more than a scratch directory. A hook that cannot run says so loudly; it does not pretend to enforce, and it does not brick the session.
+
+   What stops a broken install from quietly shipping is **`scripts/validate.py` check 13**, which refuses any config that names a file `setup-skeleton` does not install, plus the dispatcher-present check in item 4 — neither of which existed when BL-015 shipped.
+
+   **"Allow" is not the same word in every tool.** Claude Code, Codex and Windsurf read exit 0; Gemini needs `{"decision":"allow"}` on stdout; Cursor needs `{"permission":"allow"}`. A bare `exit 0` under Cursor or Gemini is a hook *error*, not an allow. Copy each tool's entry from that tool's shipped config rather than adapting Claude's.
+
+   This sits inside a JSON string, so each `"` in it must be written `\"`. **Parse each file with a JSON reader afterwards** — a malformed config means no hooks at all, which fails open in exactly the way this step exists to fix.
+
+3. **Why this shape.** It walks up using shell builtins only: no `git` (which answers the wrong repository inside a submodule or vendored clone, and answers nothing when it refuses the directory over `safe.directory`), no `CLAUDE_PROJECT_DIR` (only Claude Code sets it, and a stale inherited value would silently point at another project), and no subprocesses in the finder itself, so the walk up costs nothing per command.
+
+4. **Verify it, and do not accept a diff.** The hook reads its command from JSON on **stdin** — invoking it with no stdin exits 0 however correct the path is, so a naive check looks like a failure and tempts you to re-edit a config that was already right. Instead install a throwaway stub that prints its own working folder and exits 2, point the finder at that stub instead of a real hook, and run it from the project root, from `.memory/` and from a subfolder.
+
+   Every run must print the **project root**, and the exit status must be 2. A 127 means the hook is still not found. A path that is not the project root means the `cd` is missing — the trap described above. Delete the stub afterwards.
+
+   The skeleton's own `core/claude-hooks/hook-path-resolution.test.sh` does exactly this across every config and folder, including a nested repository and a stale `CLAUDE_PROJECT_DIR` — but it runs against the **skeleton's own templates**, in the skeleton checkout. It is not a check on this project: copied into a project it exits 1 (`expected >=6 configs`), because it looks for `core/*-hooks/`. Run it from `[SKELETON_PATH]` to confirm the templates are sound, and use the stub above for this install.
+
+   Then confirm the dispatcher is actually on disk for every installed tool, which is the one thing a template test can never tell you:
+
+   ```bash
+   for t in claude gemini cursor windsurf codex; do
+     [ -d ".$t/hooks" ] || continue
+     [ -x ".$t/hooks/run" ] && echo "  ok   .$t/hooks/run" || echo "  MISSING .$t/hooks/run"
+   done
+   ```
 
 5. **Restart the AI tool** so the changed hook config is reloaded.
 

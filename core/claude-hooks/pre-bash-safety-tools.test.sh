@@ -15,6 +15,11 @@
 #   EXPECT_NO_ASK=1 bash pre-bash-safety.test.sh <installed wrapper>
 set -uo pipefail
 
+# A `cd` to a path that starts with neither / nor ./ consults CDPATH, and when
+# CDPATH is set `cd` ECHOES the directory it picked -- which lands inside every
+# $(cd ... && pwd) in this file and silently derails the run. Neutralise it.
+CDPATH=
+
 CORE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOLS=("$@")
 [ ${#TOOLS[@]} -eq 0 ] && TOOLS=(gemini cursor windsurf codex)
@@ -128,7 +133,7 @@ done
 
 echo "== each tool's config runs the wrapper first on every shell command"
 WIRE=$(python3 - "$CORE" "${TOOLS[@]}" <<'PY'
-import json, sys
+import json, re, sys
 core, tools = sys.argv[1], sys.argv[2:]
 bad = []
 for t in tools:
@@ -142,8 +147,22 @@ for t in tools:
         event = {"cursor": "beforeShellExecution", "windsurf": "pre_run_command"}[t]
         hooks = json.load(open(f"{core}/{t}-hooks/hooks.json"))["hooks"][event]
     first = hooks[0] if hooks else {}
-    if not first.get("command", "").endswith(f".{t}/hooks/pre-bash-safety.sh"):
-        bad.append(f"{t}: first shell hook is {first.get('command')!r}")
+    cmd = first.get("command", "")
+    # Since v1.69.1 an entry is a finder that walks up to the project root and
+    # hands the hook NAME to the dispatcher. The command neither starts nor ends
+    # with the hook path, and it continues past the exec into the not-found
+    # branches -- so the hook identity is the `exec` clause's argument, and
+    # nothing else. (Matching the last word passed while the command ended in
+    # `exit 0`; matching a bare substring passed while the exec named another
+    # tool's dispatcher.)
+    # Canonical shape: scripts/validate.py check 13, which asserts the walk-up
+    # test, the message and the exec all name the same folder and hook.
+    m = re.search(r"exec (\.[a-z]+)/hooks/run ([\w.-]+)", cmd)
+    if not m:
+        bad.append(f"{t}: first shell hook has no exec clause: {cmd!r}")
+    elif (m.group(1), m.group(2)) != (f".{t}", "pre-bash-safety.sh"):
+        bad.append(f"{t}: first shell hook execs {m.group(1)}/hooks/run {m.group(2)}, "
+                   f"expected .{t}/hooks/run pre-bash-safety.sh")
     if first.get("matcher"):
         bad.append(f"{t}: pre-bash-safety.sh has a matcher ({first['matcher']!r}); it must see every command")
 print("\n".join(bad))
