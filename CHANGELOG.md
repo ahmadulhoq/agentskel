@@ -15,7 +15,7 @@ This was independent of which hook version a project ran — including v1.69.0, 
 **The fix.** All 31 hook entries, across the five tool templates and agentskel's own `.claude/settings.json`, now walk up to the project root, `cd` there, and hand over to a dispatcher (`core/claude-hooks/run`, installed into each tool's hook folder):
 
 ```
-d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && { echo "agentskel: .claude/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd "$d" && exec .claude/hooks/run pre-bash-safety.sh
+d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && { echo "agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd "$d" 2>/dev/null || { echo "agentskel: pre-bash-safety.sh did not run - cannot enter $d" >&2; exit 0; }; exec .claude/hooks/run pre-bash-safety.sh
 ```
 
 Builtins only — no `git`, no environment variable, no subprocess:
@@ -24,9 +24,9 @@ Builtins only — no `git`, no environment variable, no subprocess:
 - **not `CLAUDE_PROJECT_DIR`** — only Claude Code sets it, and a value inherited by another tool silently redirects the lookup to a different project;
 - **no forks**, where the earlier shape cost two subprocesses on every shell command the agent issued.
 
-If no project root is found the finder **blocks** (exit 2) rather than failing open, and says why on stderr — a block with no reason reads as an unexplained failure and invites a retry loop. Two entries exit 0 instead: `stop-verify.sh` (a guard that cannot be found must not strand the session) and `pre-edit-check.sh` (advisory — the script only ever exits 0 itself, so making its absence block every edit would be stricter than the hook it stands in for).
+If the dispatcher is not found, the entry says so on **stderr** and **allows**. A guard that cannot run must not brick the session: denying there also denies the `cd` that would get back to the project, leaving no way out but editing the config or restarting. That was not theoretical — it happened during this release's own review (see below). "Allow" is encoded per tool: exit 0 for Claude Code, Codex and Windsurf, `{"decision":"allow"}` for Gemini, `{"permission":"allow"}` for Cursor, because a bare exit 0 is a hook *error* under the last two, not an allow.
 
-**New suite: `core/claude-hooks/hook-path-resolution.test.sh`** — 224 cases, wired into CI. Neither existing suite could see this fault: `pre-bash-safety.test.sh` and `pre-bash-safety-tools.test.sh` both invoke the hook by a path they build themselves, so neither ever exercises the string the config carries. That blind spot is why BL-015 survived every green run.
+**New suite: `core/claude-hooks/hook-path-resolution.test.sh`** — 277 cases, wired into CI. Neither existing suite could see this fault: `pre-bash-safety.test.sh` and `pre-bash-safety-tools.test.sh` both invoke the hook by a path they build themselves, so neither ever exercises the string the config carries. That blind spot is why BL-015 survived every green run.
 
 It asserts three things — the hook is **found** (never 127), **runs at the project root**, and **receives its stdin intact** — across every config, from six folders including the `.memory/` worktree and a nested repository, plus a stale `CLAUDE_PROJECT_DIR`, the dispatcher's own missing-hook branch (both exit-0 exceptions and four rejected hook names), and an outside-any-project case that also requires a reason on stderr. Each assertion was mutation-tested: consuming stdin, flipping the exit-0 arms, dropping the stderr message and removing the `cd` each turn it red. It also asserts its own case count, so a missing `python3` or an unparseable config cannot produce a green run that tested nothing. The config list is derived rather than hand-written, so a tool config that exists but was forgotten cannot be silently skipped.
 
@@ -36,7 +36,56 @@ It asserts three things — the hook is **found** (never 127), **runs at the pro
 
 **MASTER_PLAN:** one trigger matched (install/setup path — `sync-skeleton` gained a step, `setup-skeleton` installs the dispatcher), but the document describes the Step 5x *mechanism* rather than enumerating steps. Content already accurate; `Corresponds to:` marker bumped only.
 
-**Verification:** path resolution 224/224 (and 224/224 with `CLAUDE_PROJECT_DIR` set — the earlier shape scored 3/93 there) · rules 1,413/1,413 · tool wrappers 81/81 · pre-commit 145/145 · validator suite 13/13 · `validate.py` 543 ok / 0 fail across 13 checks. Eight mutation tests (four against check 13, four against the new suite) confirm each new guard fails on the defect it exists to catch.
+**Verification:** path resolution 277/277 (and with `CLAUDE_PROJECT_DIR` set — the earlier shape scored 3/93 there) · rules 1,413/1,413 · tool wrappers 81/81 · pre-commit 165/165 · validator suite 13/13 · `validate.py` 668 ok / 0 fail across 14 checks. Every new guard is mutation-tested: 18 deliberate defects, each confirmed to turn the relevant suite red.
+
+### Third review pass: a guard that cannot run must not brick the session
+
+A second review found that the guard added above did not guard, and that
+failing closed was itself the larger hazard. Both were mutation-proven before
+anything was changed.
+
+**The guard had two holes.** `validate.py` check 13 read only
+`roles/dev/workflows/setup-skeleton.md` — but `.agents/workflows/` is the copy
+agents actually execute, and *nothing in the validator compared the two at
+all*; the self-sync rule lived only in a contributor checklist. Deleting the
+Codex dispatcher copy from `.agents/` alone left every check green. Separately,
+check 13 matched only the first `.<tool>/hooks/run` in a command, so a config
+whose `exec` named a *different* tool's dispatcher passed all three suites —
+while in a real single-tool install that path does not exist. Both are fixed,
+and **`check_agents_mirror_parity` (check 14, new)** now holds all 61 `.agents/`
+files byte-identical to their `core/`/`roles/` sources.
+
+**Failing closed bricked a session.** The not-found branch denied, which also
+denies the `cd` that would leave the folder — there is no way out from inside
+the session. It was hit here by accident: a scratch directory containing an
+`.agents/` subfolder looked like "an agentskel project whose dispatcher is
+missing", and every command from it was refused, including the one that would
+have escaped. The hook now warns on stderr and allows, in each tool's own
+contract. That trade is only sound because the checks above exist: a broken
+install can no longer reach a user through `setup-skeleton`, which is what
+fail-closed was protecting against.
+
+**Two suites were passing vacuously.** `pre-commit-check.test.sh` identified
+hooks by `command.endswith("pre-commit-check.sh")`, which stopped matching when
+the command grew a tail — the trigger section crashed, its output was empty,
+empty read as "no problems", and the suite reported 145/145 with that section
+doing nothing. Its memory-skip cases asserted nothing either: the ai-memory
+skip guards the *skeleton-only* checks, which need a `.memory/CONFIG.md`
+fixture none of those cases set up. Both are fixed and now fail when the
+behaviour they describe is removed.
+
+**`pre-commit-check` lost track of memory commits.** Because the hook now
+always runs at the project root, `git branch --show-current` reports the
+*project* branch even for a commit landing on ai-memory, so a bare `git commit`
+from inside `.memory/` was judged against the project — mid-release, with
+VERSION moved and README not, that blocks a routine memory commit over a repo
+it is not touching. All four tool variants now also read the session's own
+folder from the hook's stdin, and accept an absolute `cd /path/.memory`.
+
+**Still open:** if the dispatcher *is* found but a hook file beside it is
+missing, the dispatcher still denies for guard hooks, which can strand a
+session the same way on a partially-broken install. Narrower, caught by check
+13 in this repo, and tracked rather than fixed here.
 
 ### Second review pass: the dispatcher was wired everywhere and installed in two places
 
