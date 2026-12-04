@@ -190,4 +190,6 @@
 | check_changelog_has_version | function | scripts/validate.py |
 | _git | function | scripts/validate.py |
 | check_no_unreleased_skeleton_changes | function | scripts/validate.py |
+| _hook_commands | function | scripts/validate.py |
+| check_hook_install_coverage | function | scripts/validate.py |
 | main | function | scripts/validate.py |

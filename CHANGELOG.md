@@ -4,6 +4,73 @@
      Format: ## [DATE] — [Short Description]
      Include: what changed, why, files affected, any risks. -->
 
+## 2026-12-04 — v1.69.1 second review pass: the dispatcher was wired everywhere but installed in two places
+
+Review of the v1.69.1 work (below) found a regression it had
+introduced, plus a set of smaller defects. Scope approved by the
+user before any edit.
+
+**The blocker.** All five tool templates were rewritten to invoke
+`.<tool>/hooks/run`, but `setup-skeleton` was taught to copy that
+dispatcher only in its Claude and Gemini sections. A fresh install
+with cursor, windsurf or codex in Supported Tools therefore had no
+dispatcher at all: every hook entry walked to `/` and exited 2 —
+every shell command and every edit blocked with an empty message —
+while stop-verify exited 0 and was silently dead. Reproduced by
+following the documented install verbatim, then re-proved fixed.
+
+This is the pre-v1.68.0 bug ("the settings template wired a script
+setup never copied") reintroduced in the same file that warns about
+it. No test suite could have caught either occurrence, because each
+suite copies the dispatcher in itself and so can never see what
+setup-skeleton does or does not install. Hence the structural fix:
+
+**validate.py check 13 — hook install coverage (new).** Every file a
+shipped hook config references must be copied by the matching
+setup-skeleton section, and the dispatcher must be chmod'd by name
+(the `*.sh` globs never match `run`, and the finder's `-x` test
+treats a non-executable dispatcher as a missing one). It also holds
+agentskel's own `.claude/hooks/` and `.claude/settings.json` to the
+templates. Mutation-tested four ways. The first draft keyed on the
+substring "run" and passed while the bug was present — matching is
+now on copy instructions and real paths.
+
+**Two correctness fixes.** A finder that reached `/` exited 2 with
+nothing on stderr, so Claude Code blocked the command and reported
+no cause — an unexplained failure that invites a retry loop. Every
+entry now says which dispatcher it looked for and from where. And
+`pre-edit-check.sh` is advisory (it only ever exits 0 itself), so
+wiring its absence to exit 2 made a missing advisory hook block
+every Edit and Write; it now exits 0, the second exception beside
+stop-verify.sh.
+
+**Suite 208 -> 224.** Three gaps: every case ran with stdin from
+/dev/null although every hook reads JSON on stdin; the dispatcher's
+own missing-hook branch had no coverage, so flipping its exit arms
+left the suite green; and both dispatcher copies write to the same
+path in turn, so the new stdin cases silently tested whichever
+config ran last — caught when the stdin mutation came back green and
+fixed by testing both by name. Mutation-tested four ways.
+
+**sync-skeleton.** 5k and 5n rewrite every hook command but the
+dispatcher is installed in 5o, so an interrupted sync left a project
+where nothing is allowed — both now say to do 5o item 1 first. 5m's
+cross-reference contradicted the step it pointed at. 5o item 4
+offered the suite as a project check; it exits 1 outside the
+skeleton and tests templates, so it now says so and gives a
+dispatcher-present check instead. Every finder snippet in both
+workflows is generated from the shipped configs; all 12 verified
+byte-identical.
+
+Folded into the unreleased v1.69.1 — PR #62 has not merged, so no
+new version. Six commits.
+
+Verification: 224/224 (and 224/224 with CLAUDE_PROJECT_DIR set),
+1,413/1,413, 81/81, 145/145, 13/13, validate.py 543 ok / 0 fail
+across 13 checks, plus 8 mutation tests.
+
+affected: setup-skeleton, sync-skeleton
+
 ## 2026-12-02 — v1.69.1: BL-015 hooks were skipped outside the repo root
 
 A tool runs its hook command from the session's current folder, not
