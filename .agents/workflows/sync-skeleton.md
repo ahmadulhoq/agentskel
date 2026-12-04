@@ -818,7 +818,7 @@ Include the project-file changes in the Step 6 commit; the Skeleton Version bump
 
 ## Step 5p — Migration: → v1.70.0 (Claude Code defers to auto mode)
 
-**Skip this step if `claude` is not in Supported Tools.** It changes nothing for any other tool.
+**Skip this step if the project is already on skeleton v1.70.0+, or if `claude` is not in Supported Tools.** It changes nothing for any other tool.
 
 Claude Code's **auto mode** sends each tool call through a classifier, and from v2.1.283 it is the built-in starting permission mode for interactive terminal and VS Code sessions on every plan and provider. It already blocks force push, irreversible destruction of files that existed before the session, piping a download into a shell, and production deploys — and it judges intent, which a pattern cannot.
 
@@ -834,11 +834,11 @@ The skeleton's own blocklist now stands down **under Claude Code only**. Every o
 
    | drop | because it also matched | keep instead |
    |---|---|---|
-   | `Bash(git checkout *)` | the form that discards unstaged changes | `Bash(git checkout -b *)`, `Bash(git switch -c *)` |
+   | `Bash(git checkout *)` | the form that discards unstaged changes | — (the classifier decides; `Bash(git checkout -b *)` is NOT a safe replacement, it also matches `-b tmp -f`) |
    | `Bash(git push *)` | force push, remote branch delete | — (the classifier decides) |
    | `Bash(git branch*)` | deleting an unmerged branch | `Bash(git branch)`, `Bash(git branch --list*)`, `Bash(git branch --show-current*)` |
    | `Bash(git stash*)` | dropping or clearing stashes | `Bash(git stash list*)` |
-   | `Bash(git worktree*)` | removing a worktree with changes | `Bash(git worktree list*)`, `Bash(git worktree add*)` |
+   | `Bash(git worktree*)` | removing a worktree with changes | `Bash(git worktree list*)` only — `add*` also matches `add --force` |
    | `Bash(gh pr *)` | merging and closing | `Bash(gh pr view*)`, `list*`, `checks*`, `diff*`, `create*`, `comment*` |
    | `Bash(gh issue *)` | closing and deleting | `Bash(gh issue view*)`, `Bash(gh issue list*)` |
    | `Bash(find *)` | `-delete`, `-exec rm` | — (the classifier decides) |
@@ -849,7 +849,13 @@ The skeleton's own blocklist now stands down **under Claude Code only**. Every o
 
 4. **If the project also has `.gemini/`, `.cursor/`, `.windsurf/` or `.codex/`, change nothing there.** Those configs keep `pre-bash-safety.sh` wired, because those tools have no classifier. A project on several tools runs with Claude Code deferring and the others enforcing — that is intended, not drift.
 
-5. **Restart the AI tool** so the changed config is loaded. Until then the old hooks stay active in the running session.
+5. **Correct the text the project still carries.** Two places now assert a guard that is gone, and this step is the only moment the workflow has them open:
+   - `.claude/settings.json`'s `_note`, if it says destructive variants are blocked by `pre-bash-safety.sh` regardless of the allowlist — replace it with the `_note` from `[SKELETON_PATH]/core/claude-hooks/settings.json`.
+   - `.claude/rules/core-behavior.md`'s Autopilot Mode bullet, if it still says "Enforced via expanded `permissions.allow` ... + `pre-bash-safety.sh` hook" — take the current wording from `[SKELETON_PATH]/core/claude-rules/core-behavior.md`. That file is loaded into every session, so a stale copy actively misleads the agent.
+
+6. **Note the gap for headless runs.** Auto mode is the starting mode for *interactive* sessions; it is off by default for `claude -p` and the Agent SDK. Hooks still run there. If this project runs Claude Code headless in CI, re-wire `pre-bash-safety.sh` in that environment's settings — the file stays installed for exactly this.
+
+7. **Restart the AI tool** so the changed config is loaded. Until then the old hooks stay active in the running session.
 
 Include the project-file changes in the Step 6 commit; the Skeleton Version bump goes in the Step 5 memory commit.
 

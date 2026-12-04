@@ -32,7 +32,7 @@ hook was patching the hole the config opened.
 - `pre-bash-safety.sh` is no longer wired in `core/claude-hooks/settings.json`
   (or agentskel's own `.claude/settings.json`). The file and its helpers stay
   on disk; re-enabling is one config entry.
-- The nine broad allow patterns are replaced by narrow ones. `git merge`,
+- The eight broad allow patterns are replaced by narrow ones. `git merge`,
   `git checkout -b`, `git commit`, `gh pr view|list|checks|diff` and the
   read-only commands still resolve immediately and never prompt. The forms that
   also matched something destructive — `git checkout *`, `git push *`,
@@ -45,6 +45,8 @@ so their wrappers and the shared engine are untouched: `core/gemini-hooks/`,
 blocklist exactly as shipped in v1.69.1. The other four Claude hooks also stay —
 `pre-commit-check` (on `git commit`), `pre-memory-push`, `pre-edit-check` and
 `stop-verify` are narrow, fire rarely, and caused none of the friction.
+
+**Known gap: sessions without a classifier.** Auto mode is the starting mode for *interactive* terminal and VS Code sessions. It is off by default for `claude -p` and the Agent SDK, and a session started in another permission mode does not get it either. PreToolUse hooks still run in all of those — so a headless or scripted Claude run now has neither the classifier nor the blocklist, where v1.69.1 had the blocklist. If you run Claude Code headless in CI, re-wire `pre-bash-safety.sh` there: the file is still installed, and one entry under `PreToolUse` -> `Bash` restores it.
 
 **Accepted trade-off.** Under Claude Code the hard refusals are gone: the
 classifier *asks* where agentskel *refused*, and its approval is the user's to

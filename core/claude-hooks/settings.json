@@ -1,6 +1,6 @@
 {
   "permissions": {
-    "_note": "Read-only patterns and safe project-scoped write/git ops. Destructive variants (--force, --hard, rm -rf, branch -D, checkout -- <file>, checkout -f, stash drop/clear, push --delete / :branch, find -delete, gh api with a writing method) are matched by these globs but BLOCKED by pre-bash-safety.sh regardless of this allowlist. `gh api` is deliberately NOT allowed wholesale: it is a general-purpose authenticated GitHub client and `gh api -X DELETE /repos/:owner/:repo` deletes the repository. See docs/AUTONOMY-MODES.md.",
+    "_note": "Narrow, deliberately. A glob admits more than it looks like it does, and an allow rule resolves BEFORE Claude Code's auto-mode classifier -- so a broad rule does not merely over-permit, it hides the command from the guard that would have caught it. Anything not listed here reaches the classifier. From v1.70.0 pre-bash-safety.sh is NOT wired under Claude Code (the other tools still wire it), so nothing else is backstopping this list: do not widen a rule on the assumption that a hook will catch the dangerous form.",
     "allow": [
       "Bash(ls)",
       "Bash(ls *)",
@@ -34,9 +34,6 @@
       "Bash(git merge *)",
       "Bash(git pull*)",
       "Bash(git fetch*)",
-      "Bash(git checkout -b *)",
-      "Bash(git switch -c *)",
-      "Bash(git worktree add*)",
       "Bash(gh pr view*)",
       "Bash(gh pr list*)",
       "Bash(gh pr checks*)",

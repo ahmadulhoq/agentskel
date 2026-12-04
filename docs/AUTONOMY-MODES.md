@@ -77,7 +77,7 @@ The mode is about eliminating **the "approve every tool call" tax**, not about e
 
 ### How it works
 
-Two-layer enforcement lives inside `.claude/settings.json`:
+Enforcement lives inside `.claude/settings.json`. Under Claude Code it is now a **single** layer — the allowlist — with auto mode's classifier behind it; the other tools keep both layers:
 
 **Layer 1 — expanded `permissions.allow` allowlist:**
 
@@ -100,7 +100,7 @@ Blocks destructive patterns with exit code 2 + a stderr message, **regardless of
 > engine is still installed under `.claude/hooks/`, so re-enabling it is one
 > entry under `PreToolUse` → `Bash`. Everything below applies to Gemini CLI,
 > Cursor, Windsurf and Codex, which have no classifier. See
-> `AUTOPILOT-DESIGN-REVIEW.md` for how that decision was reached.
+> `AUTOPILOT-DESIGN-REVIEW.md` (lands with PR #63) for how that decision was reached.
 
 One rule engine serves every tool that wires it: `core/claude-hooks/pre-bash-safety.sh` with its helpers `pre-bash-heredocs.py` and `pre-bash-commands.py`. Gemini CLI, Cursor, Windsurf and Codex run it through a thin wrapper of their own (`core/<tool>-hooks/pre-bash-safety.sh`) that converts their hook JSON. Copilot has no hooks. The v1.69.0 engine was developed in MCU-Watchlist over five rounds of independent adversarial review and upstreamed with its 387-case suite. It then took in MCU-Watchlist's PR #167 (every git rule decided per command, six review rounds) and PR #179 (the rm floor reads each `rm`'s own arguments; flags written in a variable or an `echo` in the same command count), merged with agentskel's own v1.69.0 rules. The suite has about 1,350 cases.
 
@@ -204,7 +204,7 @@ Autopilot Mode is ON. Harness auto-approves safe operations (reads, project writ
 
 ### Cross-tool coverage
 
-- **Claude Code:** full support — allowlist + hook.
+- **Claude Code:** allowlist + auto mode's classifier. The hook is installed but not wired (v1.70.0); re-wire it for headless/`claude -p` runs, which have no classifier.
 - **Gemini CLI / Antigravity:** the same hook script contract is honored (Gemini format at `core/gemini-hooks/`); allowlist not applicable.
 - **Cursor, Windsurf:** hooks work (per v1.62.x fixes); safety hook installs to their respective hook dirs. Allowlist syntax varies per tool.
 - **Copilot:** no hooks. Autopilot Mode relies on behavioral rules alone — agent self-refuses destructive patterns per the core-behavior rule bullet.
@@ -232,7 +232,7 @@ Claude Code shipped its own **Auto Mode** starting in v2.1.183 (June 19, 2026), 
 
 **When to disable one:**
 
-- If you're **Claude-only** and want to rely purely on the built-in system: you can leave our hook installed (it doesn't conflict) or comment it out of `.claude/settings.json` PreToolUse for cleaner logs. Recommend leaving it — near-zero cost, one extra layer of specific pattern coverage.
+- If you're **Claude-only**: that is now the shipped default — the hook is not wired. Re-wire it only for headless runs (it doesn't conflict) or comment it out of `.claude/settings.json` PreToolUse for cleaner logs. Recommend leaving it — near-zero cost, one extra layer of specific pattern coverage.
 - If you're **cross-tool** (Gemini/Cursor/Windsurf too): keep our hook — Claude Code Auto Mode won't cover those tools.
 - If you want to **loosen** protection (e.g., allow `git branch -D` for a specific task): temporarily disable Autopilot Mode + use Claude Code's `--dangerously-skip-permissions` for that command only. Do not remove patterns from the hook globally.
 

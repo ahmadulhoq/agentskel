@@ -238,10 +238,20 @@ chmod +x "$PROJ/.claude/hooks/stdin-echo.sh"
 # Code's config stopped wiring that hook.)
 BASE=$(commands "$REPO/core/claude-hooks/settings.json" | head -1)
 BASE_HOOK=$(hookname "$BASE")
-[ -n "$BASE_HOOK" ] || bad "stdin: cannot tell which hook the first Claude entry runs"
-STDIN_CMD=${BASE//$BASE_HOOK/stdin-echo.sh}
 PAYLOAD='{"tool_input":{"command":"git status"},"cwd":"/x"}'
+# An empty pattern makes ${BASE//.../...} a no-op, so without this guard the
+# six cases below would run the REAL first hook and fail with "hook received
+# <pwd>" -- blaming stdin for what is actually an unparseable command. Fail the
+# same six cases, with the real reason, rather than continuing.
+if [ -z "$BASE_HOOK" ]; then
+    for _ in 1 2 3 4 5 6; do
+        bad "stdin: cannot tell which hook the first Claude entry runs (no exec clause?)"
+    done
+    STDIN_CMD=
+fi
+STDIN_CMD=${STDIN_CMD-${BASE//$BASE_HOOK/stdin-echo.sh}}
 for src in "$REPO/core/claude-hooks/run" "$REPO/.claude/hooks/run"; do
+    [ -n "$STDIN_CMD" ] || continue
     [ -x "$src" ] || { bad "stdin: $src is missing or not executable"; continue; }
     cp "$src" "$PROJ/.claude/hooks/run"; chmod +x "$PROJ/.claude/hooks/run"
     for cwd in "." "scripts" ".memory"; do
