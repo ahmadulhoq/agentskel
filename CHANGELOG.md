@@ -15,8 +15,9 @@ migration step, but prose is not a remedy (BL-023).
 **`core/claude-hooks/settings.headless.json` (new).** A small config that wires
 `pre-bash-safety.sh` and nothing else. Point Claude Code's `--settings` at it
 for a headless run, or merge its `hooks` and `env` into whatever settings that
-run already loads — `env` is read from the settings file regardless of how
-`claude` was launched, so either route works. Interactive sessions should
+run already loads Whether a `--settings` file's `env` reaches the hook
+subprocess is **not** verified here, so set `AGENTSKEL_NO_ASK=1` in the CI
+environment as well — that path is certain. Interactive sessions should
 **not** load it: there the classifier covers this ground and the hook only adds
 false positives.
 

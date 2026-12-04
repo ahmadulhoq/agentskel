@@ -220,7 +220,7 @@ Copilot's prompt files at `.github/prompts/*.prompt.md`.
 
 | Tool | Hook scripts | Settings/config |
 |---|---|---|
-| `claude` | `.claude/settings.headless.json` (the headless re-wire — refresh it like any other shipped file, or a project whose CI points at it keeps a stale finder command), `.claude/hooks/` — `run` (the dispatcher; `chmod +x` it — the `*.sh` globs do not match it), `pre-bash-safety.sh`, `pre-commit-check.sh`, `pre-memory-push.sh`, `pre-edit-check.sh`, `stop-verify.sh` | `.claude/settings.json` |
+| `claude` | `.claude/hooks/` — `run` (the dispatcher; `chmod +x` it — the `*.sh` globs do not match it), `pre-bash-safety.sh`, `pre-commit-check.sh`, `pre-memory-push.sh`, `pre-edit-check.sh`, `stop-verify.sh` | `.claude/settings.json`; and **always overwrite** `.claude/settings.headless.json` + `settings.headless.README.md` — unlike the other settings files they carry no project-specific entries, and a project whose CI points at a stale finder command keeps it otherwise |
 | `antigravity` | `.gemini/hooks/` — same 4 (Gemini-format: JSON stdin/stdout, `BeforeTool`/`AfterAgent` events) | `.gemini/settings.json` |
 | `cursor` | `.cursor/hooks/` — same 4 (Cursor-format: `command` at stdin root, JSON `{permission,user_message,agent_message}` on stdout) | **`.cursor/hooks.json`** at workspace root (NOT `.cursor/hooks/`) |
 | `windsurf` | `.windsurf/hooks/` — 4 scripts from `core/windsurf-hooks/` (Windsurf-format: reads `tool_info.command_line` / `tool_info.file_path` from stdin; exit-code based) | `.windsurf/hooks.json` at workspace root; uses `pre_run_command` / `pre_write_code` / `post_cascade_response` |
@@ -883,7 +883,9 @@ v1.70.0 unwired the blocklist under Claude Code because auto mode's classifier c
 
 3. **Do not load it in interactive sessions.** There the classifier already covers this ground, and the hook on top of it only reproduces the false positives v1.70.0 removed.
 
-4. **Note what `AGENTSKEL_NO_ASK=1` in that file does.** A merged-remote-branch delete normally returns the tool's own approval prompt rather than a block. In a headless run there is nobody to answer a prompt, so the file turns that ask back into a block — the same reason the other four tools' wrappers set it.
+4. **Refresh the `_headless` note in `.claude/settings.json`.** A project arriving from v1.70.0 carries wording that tells the reader to hand-roll a `PreToolUse` entry — which v1.71.0 forbids. Step 5p item 5 is skipped for such a project, and Step 4 merges only *new* fields, so nothing else will fix it. Replace the `_headless` value with the one from `[SKELETON_PATH]/core/claude-hooks/settings.json`.
+
+5. **Note what `AGENTSKEL_NO_ASK=1` in that file does.** A merged-remote-branch delete normally returns the tool's own approval prompt rather than a block. In a headless run there is nobody to answer a prompt, so the file turns that ask back into a block — the same reason the other four tools' wrappers set it.
 
 Include the project-file changes in the Step 6 commit; the Skeleton Version bump goes in the Step 5 memory commit.
 

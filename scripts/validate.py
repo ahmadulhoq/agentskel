@@ -966,12 +966,27 @@ def check_hook_install_coverage() -> Result:
             r.ok()
         # Nothing else requires the file itself to be installed: check 13's
         # `referenced` set only ever holds hook script names from exec clauses.
-        for doc_rel in docs:
-            if "settings.headless.json" in docs[doc_rel]:
-                r.ok()
+        # Per-section COPY line, not a substring of the whole document. A
+        # mention anywhere -- in another tool's section, or in a bullet nested
+        # under a conditional step the agent may never reach -- is not an
+        # install. The first version of this check was that substring, and it
+        # passed while the only copy instruction sat inside step 7's
+        # "if settings.json does not exist" branch.
+        for doc_rel, doc in docs.items():
+            section = sections_of(doc).get(".claude")
+            lines = [ln for ln in (section or "").splitlines()
+                     if ("\u2192" in ln or "Copy" in ln or "copy" in ln)
+                     and "settings.headless.json" in ln]
+            if not lines:
+                r.bad(f"{doc_rel}: the Claude section has no copy instruction for "
+                      f"settings.headless.json, so a fresh install would have no re-wire "
+                      f"for headless sessions")
+            elif not any("lways" in ln or "both" in ln for ln in lines):
+                r.bad(f"{doc_rel}: settings.headless.json is copied only conditionally; it "
+                      f"must be installed on every Claude install, whichever settings.json "
+                      f"branch applied")
             else:
-                r.bad(f"{doc_rel} never copies settings.headless.json, so a fresh install "
-                      f"would have no re-wire for headless sessions")
+                r.ok()
         own_headless = REPO / ".claude/settings.headless.json"
         if not own_headless.exists():
             r.bad(".claude/settings.headless.json is missing (template exists)")

@@ -1,10 +1,7 @@
 {
-  "_note": "Headless re-wire. Auto mode's classifier is the starting permission mode for INTERACTIVE terminal and VS Code sessions; it is off by default for `claude -p` and the Agent SDK, where PreToolUse hooks still run. Without this file such a session has neither guard. Load it ONLY from the headless run -- point that run's --settings at this file, or merge its `hooks` and `env` into a settings file that NOTHING INTERACTIVE loads. Do not merge it into .claude/settings.json: a CI job running inside the repo loads that file too, but so does every interactive session, which would put the blocklist back in front of the classifier and reproduce the false positives v1.70.0 removed.",
-  "_fail_closed": "Unlike the interactive config, every not-found path here DENIES (exit 2) instead of warning and allowing. Warn-and-allow exists so a guard that cannot run cannot brick an interactive session -- denying also denies the `cd` that would get back to the project. A headless run has no session to rescue and nobody reading stderr, and nothing is behind this config, so a silent allow here is the failure it was added to prevent.",
   "env": {
     "AGENTSKEL_NO_ASK": "1"
   },
-  "_env_note": "AGENTSKEL_NO_ASK=1 turns the merged-remote-branch ASK into a block: the ask returns the tool's own approval prompt, and a headless run has nobody to answer it. NOTE: whether a --settings file's `env` reaches the hook subprocess is NOT verified here. Set AGENTSKEL_NO_ASK=1 in the CI environment as well -- that path is certain. Consequence of the block: a scripted merged-branch cleanup cannot be completed by the agent at all; a human runs it.",
   "hooks": {
     "PreToolUse": [
       {
@@ -12,12 +9,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above $PWD (BLOCKING - this session has no classifier behind it; reinstall the hooks: sync-skeleton Step 5o)\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d (BLOCKING - no classifier behind it)\" >&2; exit 2; }; exec .claude/hooks/run pre-bash-safety.sh",
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above $PWD (BLOCKING - no classifier behind this session; reinstall the hooks: sync-skeleton Step 5o)\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d (BLOCKING - no classifier behind it)\" >&2; exit 2; }; AGENTSKEL_FAIL_CLOSED=1 exec .claude/hooks/run pre-bash-safety.sh",
             "onFailure": "block"
           }
         ]
       }
     ]
-  },
-  "_onfailure_note": "onFailure=block (Claude Code v2.1.295+) because a hook that times out or cannot start otherwise lets the command run -- and here there is no classifier to catch it. This is BL-012 applied to the one entry where it costs nothing interactively, since nothing interactive loads this file. On older Claude Code the key is ignored."
+  }
 }

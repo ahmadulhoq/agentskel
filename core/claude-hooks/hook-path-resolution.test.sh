@@ -13,11 +13,19 @@
 #
 #   1. dispatcher found     -> runs, with cwd = PROJECT ROOT, stdin intact
 #   2. dispatcher not found -> says so on stderr, and ALLOWS
+#      (settings.headless.json is the one exception: it DENIES, because it
+#       stands in for a classifier that is not there -- see below)
 #
 # Case 2 covers both a broken install and a session outside any project, and it
 # allows on purpose: a guard that cannot run must not brick the session, since
 # denying there also denies the `cd` that would get back to the project. That a
 # broken install cannot ship is enforced instead by validate.py check 13.
+#
+# settings.headless.json inverts that, deliberately. It is loaded by sessions
+# with no classifier behind them (`claude -p`, the Agent SDK), where there is
+# no session to rescue and nobody reading stderr -- so every not-found path
+# there denies, including the dispatcher's own missing-hook branch, which it
+# reaches through AGENTSKEL_FAIL_CLOSED=1.
 #
 # Resolving only the script path leaves the hook reading the wrong repository:
 # stop-verify calls a dirty .memory/ worktree "uncommitted project files" and
@@ -193,7 +201,7 @@ for cfg in "${CFGS[@]}"; do
     done < <(commands "$REPO/$cfg")
 done
 
-echo "== the dispatcher cannot be found: warn and allow, in each contract"
+echo "== the dispatcher cannot be found: warn and allow (deny for headless)"
 # A guard that cannot run must not brick the session. Denying here sounds safer
 # and is not: every command from that cwd is denied, including the `cd` that
 # would get back to the project -- reproduced in this session by accident, from
@@ -310,6 +318,16 @@ for h in pre-bash-safety.sh pre-commit-check.sh pre-memory-push.sh stop-verify.s
         ok
     fi
 done
+# AGENTSKEL_FAIL_CLOSED=1 turns every allow above into a deny. The headless
+# config sets it in the command it execs, because the dispatcher is shared
+# across five tools and otherwise allows a missing hook file -- which, with the
+# dispatcher itself present, was a fail-open in the one config standing in for
+# a classifier that is not there. `rm -rf /` was allowed by that path.
+for h in pre-bash-safety.sh stop-verify.sh nope.sh; do
+    AGENTSKEL_FAIL_CLOSED=1 "$MT/run" "$h" </dev/null >/dev/null 2>&1; rc=$?
+    if [ "$rc" = 2 ]; then ok
+    else bad "dispatcher: AGENTSKEL_FAIL_CLOSED=1 with missing '$h' exited $rc, expected 2"; fi
+done
 # ...and it says "allow" in the contract of whichever tool it was installed
 # into, which it reads off its own path.
 for t in cursor gemini; do
@@ -328,11 +346,11 @@ done
 # "0 passed, 0 failed" would otherwise exit 0 -- green having tested nothing.
 #   29 unique commands x (6 folders + 1 stale-CLAUDE_PROJECT_DIR) = 203
 #   + 29 broken-install + 29 outside                             =  58
-#   + 2 dispatchers x 3 stdin + 12 dispatcher branch              =  18
+#   + 2 dispatchers x 3 stdin + 15 dispatcher branch              =  21
 # (v1.70.0 took pre-bash-safety out of the two wired Claude configs, 29 -> 27.
 # v1.71.0 adds settings.headless.json, in core/ and installed, which wires it
 # again for sessions with no classifier: 27 -> 29.)
-EXPECTED=279
+EXPECTED=282
 echo
 echo "$pass passed, $fail failed"
 ran=$((pass+fail))
