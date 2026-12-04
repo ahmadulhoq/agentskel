@@ -4,6 +4,29 @@
      Format: ## [DATE] — [Short Description]
      Include: what changed, why, files affected, any risks. -->
 
+## 2026-12-04 — PR #62 merged; design review of Autopilot Mode opened (PR #63)
+
+v1.69.1 merged: BL-015 closed, main green (662 ok / 14 checks, 279/279,
+1413/1413, 169/169, 81/81, 13/13). Local branch deleted; the remote one
+survives because auto-delete-on-merge is off in repo settings (BL-003).
+
+The owner then asked why a request for "fewer permission prompts on trivial
+commands" turned into six months of hook work. Written up in
+docs/AUTOPILOT-DESIGN-REVIEW.md (PR #63), with numbers rather than an opinion:
+
+- the prompts are stopped by 39 lines of permissions.allow, not by the hook
+- the hook is 6,248 lines, and exists because those allow patterns were written
+  BROAD, so a blocklist had to subtract the dangerous subset back out
+- of 14 destructive commands probed against the live config, 9 are
+  auto-approved by a broad pattern and then blocked by the hook, 4 would have
+  prompted anyway, and 1 (amending the last commit) is auto-approved and not
+  blocked at all
+- recommendation A: narrow the allowlist so those 9 are never admitted, leaving
+  a short hard-block list that needs no shell parser
+
+No decision recorded -- the doc is for the owner. Doc-only, outside
+core/roles/scripts/.agents, so no VERSION bump (precedent: PR #58).
+
 ## 2026-12-04 — v1.69.1 fourth review pass: CDPATH, a check matching nothing, six inverted doc lines
 
 Third `/code-review` on PR #62: 11 findings, all verified.
