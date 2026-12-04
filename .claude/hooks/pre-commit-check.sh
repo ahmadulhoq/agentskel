@@ -73,8 +73,15 @@ except Exception:
     print(""); raise SystemExit
 print(d.get("cwd") or (d.get("tool_info") or {}).get("cwd") or "")
 ' 2>/dev/null || echo "")
+# ...but ONLY when the command names no other directory. `cd <project> && git
+# commit` issued from inside .memory/ targets the PROJECT, and reading the
+# session's branch there would skip every check -- the mirror image of the
+# fault this skip exists to avoid (verified: with this condition removed, that
+# command exits 0 instead of being checked). When the command does name a
+# directory, the patterns below decide, as they always did.
 CWD_BRANCH=""
-if [ -n "$SESSION_CWD" ] && [ -d "$SESSION_CWD" ]; then
+if [ -n "$SESSION_CWD" ] && [ -d "$SESSION_CWD" ] && \
+   ! echo "$CMD_STRUCT" | grep -qE '(^|[[:space:];&|])(cd[[:space:]]|pushd[[:space:]]|git[[:space:]]+(-C|--git-dir|--work-tree)[[:space:]=])'; then
     CWD_BRANCH=$(git -C "$SESSION_CWD" branch --show-current 2>/dev/null || echo "")
 fi
 

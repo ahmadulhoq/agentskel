@@ -13,6 +13,11 @@
 # there too (e.g. docker run --rm -v "$PWD":/w -w /w ubuntu:24.04 ...).
 set -uo pipefail
 
+# A `cd` to a path that starts with neither / nor ./ consults CDPATH, and when
+# CDPATH is set `cd` ECHOES the directory it picked -- which lands inside every
+# $(cd ... && pwd) in this file and silently derails the run. Neutralise it.
+CDPATH=
+
 CORE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECKER="$CORE/claude-hooks/check-skill-descriptions.py"
 VARIANTS=("$@")
@@ -221,6 +226,20 @@ expect BLOCK "control: the project IS checked while its markers disagree" "$MAIN
 expect ALLOW "memory commit (cd .memory) skipped despite the project failing" "$MAIN" 'cd .memory && git commit -m "agent: x"'
 expect ALLOW "memory commit (git -C .memory) skipped despite the project failing" "$MAIN" 'git -C .memory commit -m "agent: x"'
 expect ALLOW "memory commit (absolute cd) skipped despite the project failing" "$MAIN" "cd $MEM && git commit -m \"agent: x\""
+# The mirror image: a session sitting in .memory/ whose command targets the
+# PROJECT must still be checked. Reading the session's branch alone would skip
+# it -- a bypass, not a skip.
+for v in "${VARIANTS[@]}"; do
+    json=$(hook_json "$v" "$MEM" "cd $MAIN && git commit -m \"release\"")
+    out=$(cd "$MAIN" && printf '%s' "$json" | bash "$TMP/hooks-$v/pre-commit-check.sh" 2>&1)
+    rc=$?
+    if [ "$rc" = 2 ] || { [ "$v" = cursor ] && printf '%s' "$out" | grep -q '"permission": *"deny"'; }; then
+        PASS=$((PASS + 1))
+    else
+        FAIL=$((FAIL + 1))
+        echo "FAIL [$v] 'cd <project> && git commit' from the .memory/ worktree was SKIPPED"
+    fi
+done
 # A session sitting IN the worktree. `expect` runs the hook in the session's
 # own folder, where the branch reads ai-memory anyway, so it cannot cover this:
 # the hook must be run at the PROJECT ROOT with the session's cwd reported on
@@ -263,6 +282,8 @@ bad = []
 # the exec into the not-found branches. Matching on `endswith` silently found
 # nothing, and an empty result read as "no problems" -- the suite reported
 # 145/145 while this whole section did nothing.
+# Canonical shape: scripts/validate.py check 13, which asserts the walk-up
+# test, the message and the exec all name the same folder and hook.
 EXEC = re.compile(r"exec \.[a-z]+/hooks/run ([\w.-]+)")
 def hook_of(h):
     m = EXEC.search(h.get("command", ""))
