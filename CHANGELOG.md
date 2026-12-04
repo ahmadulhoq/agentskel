@@ -4,6 +4,49 @@
      Format: ## [DATE] — [Short Description]
      Include: what changed, why, files affected, any risks. -->
 
+## 2026-12-04 — v1.69.1 third review pass: the guard did not guard, and failing closed bricked a session
+
+A second `/code-review` on PR #62 returned 13 findings. All were verified
+before acting; two were mutation-proven by the reviewer and reproduced
+here exactly.
+
+**The guard added yesterday had two holes.** validate.py check 13 read
+only `roles/dev/workflows/setup-skeleton.md` — but `.agents/workflows/`
+is the copy agents execute, and nothing in the validator compared the
+two at all; the self-sync rule lived only in a checklist. Deleting the
+Codex dispatcher copy from `.agents/` alone left everything green. And
+check 13 matched only the FIRST `.<tool>/hooks/run` in a command, so a
+config whose `exec` named another tool's dispatcher passed all three
+suites. Both fixed; new **check 14** holds all 61 `.agents/` files
+byte-identical to their sources.
+
+**Failing closed bricked this session.** The not-found branch denied —
+which also denies the `cd` that would leave the folder, with no way out
+from inside the session. Hit by accident: a scratch directory with an
+`.agents/` subfolder looked like a project with a missing dispatcher,
+and every command from it was refused. User decision: warn and allow.
+Applied to the finder only; the dispatcher's own missing-hook branch
+still denies for guards (BL-020), flagged rather than silently extended.
+
+**Two suites were passing vacuously.** pre-commit-check.test.sh matched
+hooks by `endswith`, which stopped matching when the command grew a
+tail: the trigger section crashed, empty output read as "no problems",
+and the suite reported 145/145 with that section doing nothing. Its
+memory-skip cases asserted nothing either — the ai-memory skip guards
+the skeleton-only checks, which need a .memory/CONFIG.md fixture none of
+them set up. Both now fail when the behaviour is removed.
+
+**pre-commit-check lost track of memory commits** (all 4 variants):
+because the hook now runs at the project root, a bare `git commit` from
+inside .memory/ was judged against the project repo. Fixed by reading
+the session's own folder from stdin, plus accepting an absolute
+`cd /path/.memory`.
+
+18 mutation tests across the new guards. 277/277, 165/165, 81/81,
+13/13, 668 ok / 0 fail across 14 checks.
+
+affected: setup-skeleton, sync-skeleton
+
 ## 2026-12-04 — v1.69.1 second review pass: the dispatcher was wired everywhere but installed in two places
 
 Review of the v1.69.1 work (below) found a regression it had
