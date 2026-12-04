@@ -51,9 +51,12 @@ bad() { fail=$((fail+1)); printf '  FAIL  %s\n' "$1"; }
 CFGS=()
 while IFS= read -r c; do
     [ -n "$c" ] && CFGS+=("$c")
-done < <(cd "$REPO" && ls core/*-hooks/settings.json core/*-hooks/hooks.json 2>/dev/null)
-# agentskel's own installed config, run against its own installed dispatcher.
-CFGS+=(".claude/settings.json")
+done < <(cd "$REPO" && ls core/*-hooks/settings*.json core/*-hooks/hooks.json 2>/dev/null)
+# agentskel's own installed configs, run against its own installed dispatcher.
+# settings.headless.json is included on purpose: it is the one config a session
+# WITHOUT a classifier loads, so a finder fault there is the most consequential
+# of the lot -- there is nothing behind it.
+CFGS+=(".claude/settings.json" ".claude/settings.headless.json")
 [ ${#CFGS[@]} -ge 6 ] || { echo "expected >=6 configs, found ${#CFGS[@]}"; exit 1; }
 
 dotdir() { # core/<tool>-hooks/... -> .<tool>   | .claude/settings.json -> .claude
@@ -312,13 +315,13 @@ done
 # A suite that runs zero cases must not report success. If python3 is missing
 # or a config stops parsing, commands() yields nothing, no case runs, and
 # "0 passed, 0 failed" would otherwise exit 0 -- green having tested nothing.
-#   27 unique commands x (6 folders + 1 stale-CLAUDE_PROJECT_DIR) = 189
-#   + 27 broken-install + 27 outside                             =  54
+#   29 unique commands x (6 folders + 1 stale-CLAUDE_PROJECT_DIR) = 203
+#   + 29 broken-install + 29 outside                             =  58
 #   + 2 dispatchers x 3 stdin + 12 dispatcher branch              =  18
-# (27, not 29: v1.70.0 stopped wiring pre-bash-safety under Claude Code, which
-# has its own classifier. The two entries went from .claude/settings.json and
-# core/claude-hooks/settings.json; the other four tools are unchanged.)
-EXPECTED=261
+# (v1.70.0 took pre-bash-safety out of the two wired Claude configs, 29 -> 27.
+# v1.71.0 adds settings.headless.json, in core/ and installed, which wires it
+# again for sessions with no classifier: 27 -> 29.)
+EXPECTED=279
 echo
 echo "$pass passed, $fail failed"
 ran=$((pass+fail))

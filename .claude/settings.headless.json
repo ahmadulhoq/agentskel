@@ -1,0 +1,20 @@
+{
+  "_note": "Headless re-wire. Auto mode's classifier is the starting permission mode for INTERACTIVE terminal and VS Code sessions; it is off by default for `claude -p` and the Agent SDK, where PreToolUse hooks still run. Without this file such a session has neither guard. Apply it by pointing Claude Code's --settings at this file, or by merging its `hooks` and `env` into whatever settings the headless run already loads. Interactive sessions should NOT load it: there the classifier covers this ground and the hook only adds false positives.",
+  "env": {
+    "AGENTSKEL_NO_ASK": "1"
+  },
+  "_env_note": "AGENTSKEL_NO_ASK=1 turns the merged-remote-branch ASK into a block. The ask returns the tool's own approval prompt, and in a headless run there is nobody to answer it, so an ask would stall or fail open depending on the caller. The other four tools' wrappers set the same variable for the same reason.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .claude/hooks/run pre-bash-safety.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

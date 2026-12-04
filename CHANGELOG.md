@@ -1,5 +1,56 @@
 # agentskel Changelog
 
+## v1.71.0 — 2026-12-05
+
+### A re-wire path for sessions with no classifier, and the ASK path gets a caller again
+
+v1.70.0 unwired the blocklist under Claude Code because auto mode's classifier
+covers that ground. It does — but only where it runs. Auto mode is the starting
+permission mode for **interactive** terminal and VS Code sessions; it is off by
+default for `claude -p` and the Agent SDK, and PreToolUse hooks still fire
+there. So v1.70.0 left a headless or scripted run with *neither* guard, where
+v1.69.1 had the blocklist. That was recorded in the release notes and in the
+migration step, but prose is not a remedy (BL-023).
+
+**`core/claude-hooks/settings.headless.json` (new).** A small config that wires
+`pre-bash-safety.sh` and nothing else. Point Claude Code's `--settings` at it
+for a headless run, or merge its `hooks` and `env` into whatever settings that
+run already loads — `env` is read from the settings file regardless of how
+`claude` was launched, so either route works. Interactive sessions should
+**not** load it: there the classifier covers this ground and the hook only adds
+false positives.
+
+The finder command in it is generated from an existing Claude entry rather than
+written by hand, so it cannot drift from the shape `validate.py` check 13
+enforces. Verified functionally, not just structurally: from a subfolder it
+blocks a force push and allows `git status`.
+
+**The merged-branch ASK path has a caller again (BL-024).** `pre-bash-safety`
+returns Claude Code's own approval prompt instead of blocking when every named
+remote branch is already merged (v1.68.0). Only Claude Code had a verified ask
+contract, and the other four tools run with `AGENTSKEL_NO_ASK=1`, so when
+v1.70.0 unwired the Claude hook that path became unreachable in every shipped
+config — live, tested code with no caller, still documented as a feature. It is
+reachable again through this config, and through any project that re-wires the
+hook under Claude Code.
+
+But **not** in headless mode, which is exactly where this config is used: an
+ask returns a prompt, and in `claude -p` there is nobody to answer it. So the
+file sets `AGENTSKEL_NO_ASK=1` and the ask becomes a block there, for the same
+reason the other four tools' wrappers set it.
+
+**Coverage.** Check 13 now requires the headless template to exist, to actually
+wire `pre-bash-safety.sh`, and to match its installed copy — the one config
+nothing is behind should not be able to rot silently. `settings*.json` is also
+in the config glob now, so the headless finder gets the same path-agreement
+checks as every other entry, and `hook-path-resolution.test.sh` exercises it
+from all six folders (261 → 279 cases).
+
+**Verification:** path resolution 279/279 · pre-commit 169/169 · wrappers 81/81
+· validator suite 13/13 · `validate.py` across 14 checks.
+
+affected: setup-skeleton, sync-skeleton
+
 ## v1.70.0 — 2026-12-04
 
 ### Claude Code defers to auto mode; the blocklist stays for the tools without one

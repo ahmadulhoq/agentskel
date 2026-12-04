@@ -850,7 +850,7 @@ def check_hook_install_coverage() -> Result:
         return out
 
     configs = sorted(
-        glob.glob(str(REPO / "core/*-hooks/settings.json"))
+        glob.glob(str(REPO / "core/*-hooks/settings*.json"))
         + glob.glob(str(REPO / "core/*-hooks/hooks.json"))
     )
     if not configs:
@@ -931,6 +931,30 @@ def check_hook_install_coverage() -> Result:
                     f"match it, and the finder's -x test makes a non-executable "
                     f"dispatcher a missing one)"
                 )
+
+    # The headless re-wire (v1.71.0) is the one config loaded by sessions that
+    # get no classifier, so nothing is behind it. It must exist and it must
+    # actually wire the blocklist -- an empty or drifted copy would leave a
+    # headless run with neither guard, which is what it was added to prevent.
+    headless = REPO / "core/claude-hooks/settings.headless.json"
+    if not headless.exists():
+        r.bad("core/claude-hooks/settings.headless.json is missing -- headless sessions "
+              "(claude -p, the Agent SDK) get no classifier and would have no guard at all")
+    else:
+        hooks = [c for c in _hook_commands(headless)
+                 if (m := HOOK_EXEC_RE.search(c)) and m.group(2) == "pre-bash-safety.sh"]
+        if not hooks:
+            r.bad("core/claude-hooks/settings.headless.json does not wire pre-bash-safety.sh; "
+                  "that is the only thing it exists to do")
+        else:
+            r.ok()
+        own_headless = REPO / ".claude/settings.headless.json"
+        if not own_headless.exists():
+            r.bad(".claude/settings.headless.json is missing (template exists)")
+        elif _read(own_headless) != _read(headless):
+            r.bad(".claude/settings.headless.json has drifted from its template")
+        else:
+            r.ok()
 
     # agentskel runs its own skeleton. If the installed copies drift from the
     # templates, CI stays green while this repo's sessions run different hooks.

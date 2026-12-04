@@ -861,9 +861,27 @@ The skeleton's own blocklist now stands down **under Claude Code only**. Every o
    - `.claude/settings.json`'s `_note`, if it says destructive variants are blocked by `pre-bash-safety.sh` regardless of the allowlist — replace it with the `_note` from `[SKELETON_PATH]/core/claude-hooks/settings.json`.
    - `.claude/rules/core-behavior.md`'s Autopilot Mode bullet, if it still says "Enforced via expanded `permissions.allow` ... + `pre-bash-safety.sh` hook" — take the current wording from `[SKELETON_PATH]/core/claude-rules/core-behavior.md`. That file is loaded into every session, so a stale copy actively misleads the agent.
 
-6. **Note the gap for headless runs.** Auto mode is the starting mode for *interactive* sessions; it is off by default for `claude -p` and the Agent SDK. Hooks still run there. If this project runs Claude Code headless in CI, re-wire `pre-bash-safety.sh` in that environment's settings — the file stays installed for exactly this.
+6. **Note the gap for headless runs.** Auto mode is the starting mode for *interactive* sessions; it is off by default for `claude -p` and the Agent SDK. Hooks still run there. If this project runs Claude Code headless in CI, **Step 5q installs the re-wire** (`.claude/settings.headless.json`) — do that step too rather than hand-rolling an entry here.
 
 7. **Restart the AI tool** so the changed config is loaded. Until then the old hooks stay active in the running session.
+
+Include the project-file changes in the Step 6 commit; the Skeleton Version bump goes in the Step 5 memory commit.
+
+---
+
+## Step 5q — Migration: → v1.71.0 (re-wire for sessions with no classifier)
+
+**Skip this step if the project is already on skeleton v1.71.0+, or if `claude` is not in Supported Tools.**
+
+v1.70.0 unwired the blocklist under Claude Code because auto mode's classifier covers that ground. It does — but only where it runs. Auto mode is the starting permission mode for **interactive** terminal and VS Code sessions; it is off by default for `claude -p` and the Agent SDK, and PreToolUse hooks still fire there. A headless run on v1.70.0 therefore has neither guard.
+
+1. **Install the re-wire.** Copy `[SKELETON_PATH]/core/claude-hooks/settings.headless.json` → `.claude/settings.headless.json`. It wires `pre-bash-safety.sh` and nothing else, and it is inert unless something loads it, so installing it changes nothing for interactive work.
+
+2. **Ask whether this project runs Claude Code headless** — a CI job, a cron, a script calling `claude -p`, anything on the Agent SDK. If it does, point that run's `--settings` at the file, or merge its `hooks` and `env` into the settings that run already loads. `env` is read from the settings file regardless of how `claude` was launched, so either route works.
+
+3. **Do not load it in interactive sessions.** There the classifier already covers this ground, and the hook on top of it only reproduces the false positives v1.70.0 removed.
+
+4. **Note what `AGENTSKEL_NO_ASK=1` in that file does.** A merged-remote-branch delete normally returns the tool's own approval prompt rather than a block. In a headless run there is nobody to answer a prompt, so the file turns that ask back into a block — the same reason the other four tools' wrappers set it.
 
 Include the project-file changes in the Step 6 commit; the Skeleton Version bump goes in the Step 5 memory commit.
 
