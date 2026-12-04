@@ -591,7 +591,7 @@ For any project whose recorded skeleton version is between v1.66.0 and v1.66.0 (
 
 3. **Wire the hook into `.claude/settings.json` `PreToolUse.Bash.hooks`.** Add an unconditional entry at the top of the Bash hooks array:
    ```json
-   { "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .claude/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .claude/hooks/run pre-bash-safety.sh" }
+   { "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .claude/hooks/run pre-bash-safety.sh" }
    ```
    It must run BEFORE the existing `pre-commit-check.sh` and `pre-memory-push.sh` hooks so destructive patterns are blocked regardless of which subsequent hook would run.
 
@@ -727,10 +727,10 @@ v1.69.0 replaces `pre-bash-safety.sh` with the version MCU-Watchlist developed o
    `chmod +x` the `.sh` files.
 
 2. **Wire the wrappers** (these files are not overwritten by sync, so add one entry each; it must come first and have no matcher, so it sees every shell command):
-   - `.gemini/settings.json`: first hook under the `BeforeTool` entry with `"matcher": "run_shell_command"`: `{ "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .gemini/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .gemini/hooks/run pre-bash-safety.sh", "name": "agentskel-pre-bash-safety" }`.
-   - `.cursor/hooks.json`: first entry of `beforeShellExecution`: `{ "command": "d=$PWD; while [ ! -x \"$d/.cursor/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .cursor/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .cursor/hooks/run pre-bash-safety.sh" }`.
-   - `.windsurf/hooks.json`: first entry of `pre_run_command`: `{ "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .windsurf/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .windsurf/hooks/run pre-bash-safety.sh" }`.
-   - `.codex/hooks.json`: first hook under the `PreToolUse` entry with `"matcher": "Bash"`: `{ "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: .codex/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" && exec .codex/hooks/run pre-bash-safety.sh" }`.
+   - `.gemini/settings.json`: first hook under the `BeforeTool` entry with `"matcher": "run_shell_command"`: `{ "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.gemini/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .gemini/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; printf '{\"decision\":\"allow\"}\\n'; exit 0; }; exec .gemini/hooks/run pre-bash-safety.sh", "name": "agentskel-pre-bash-safety" }`.
+   - `.cursor/hooks.json`: first entry of `beforeShellExecution`: `{ "command": "d=$PWD; while [ ! -x \"$d/.cursor/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .cursor/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; printf '{\"permission\":\"allow\"}\\n'; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; printf '{\"permission\":\"allow\"}\\n'; exit 0; }; exec .cursor/hooks/run pre-bash-safety.sh" }`.
+   - `.windsurf/hooks.json`: first entry of `pre_run_command`: `{ "command": "d=$PWD; while [ ! -x \"$d/.windsurf/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .windsurf/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .windsurf/hooks/run pre-bash-safety.sh" }`.
+   - `.codex/hooks.json`: first hook under the `PreToolUse` entry with `"matcher": "Bash"`: `{ "type": "command", "command": "d=$PWD; while [ ! -x \"$d/.codex/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .codex/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .codex/hooks/run pre-bash-safety.sh" }`.
    - Claude Code: already wired since v1.66.1 (Step 5k item 3).
 
    Outside Claude Code, a merged remote-branch delete is **blocked** rather than asked: only Claude Code has a verified approval prompt that the agent cannot answer itself. Tell the user they run those deletes by hand.
@@ -769,17 +769,27 @@ Upstream MCU-Watchlist (PR #191, TD-024) replayed its history and found **479 of
 
 **Resolving the path alone is not enough** — that was the first attempt here, and it is a trap. The hooks read the repository relative to their working folder, so a hook that is found but runs in the wrong folder reads the wrong repository: `stop-verify` reports a dirty `.memory/` worktree as "uncommitted project files" and blocks every stop, `[ -d ".memory" ]` is false from any subfolder so the memory check silently passes, and `pre-commit-check` sees `git branch --show-current` as `ai-memory` and skips its checks entirely. The hook must be found **and** run at the project root.
 
-1. **Install the dispatcher.** Copy `[SKELETON_PATH]/core/claude-hooks/run` → `.claude/hooks/run` and `chmod +x`. Copy it to every other installed tool's hook folder too (`.gemini/hooks/run`, `.cursor/hooks/run`, `.windsurf/hooks/run`, `.codex/hooks/run`) — each tool loads its own folder.
+1. **Install the dispatcher, and make every copy executable.** Copy `[SKELETON_PATH]/core/claude-hooks/run` → `.claude/hooks/run`, and into every other installed tool's hook folder too (`.gemini/hooks/run`, `.cursor/hooks/run`, `.windsurf/hooks/run`, `.codex/hooks/run`) — each tool loads its own folder. Then `chmod +x` **each** copy by name:
 
-2. **Rewrite every hook command.** In each installed config, replace the whole command with the finder below, changing only `.claude` to that tool's folder and `pre-bash-safety.sh` to that entry's hook:
+   ```bash
+   for t in claude gemini cursor windsurf codex; do
+     [ -d ".$t/hooks" ] && chmod +x ".$t/hooks/run"
+   done
+   ```
+
+   The `chmod +x .<tool>/hooks/*.sh` lines elsewhere do **not** match `run` — it has no extension — and the finder tests `-x`, so a dispatcher that is present but not executable behaves exactly like a missing one.
+
+2. **Rewrite every hook command.** In each installed config, replace the whole command with the finder below. Three things change per entry and must agree: the folder in the `-x` test, the folder and hook name in the `exec`, and the hook name in the message. The Claude Code form is:
 
    ```
-   d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && { echo "agentskel: .claude/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd "$d" && exec .claude/hooks/run pre-bash-safety.sh
+   d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && { echo "agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd "$d" 2>/dev/null || { echo "agentskel: pre-bash-safety.sh did not run - cannot enter $d" >&2; exit 0; }; exec .claude/hooks/run pre-bash-safety.sh
    ```
 
-   **Two entries end `exit 0` instead of `exit 2`: `stop-verify.sh` and `pre-edit-check.sh`.** A Stop hook that exits 2 refuses to let the session finish, so a guard that cannot be found must not strand the user; `pre-edit-check.sh` is advisory and only ever exits 0 itself, so making its absence block every edit would be stricter than the hook it stands in for. Every other hook is a guard: not found means block.
+   **If the dispatcher cannot be found, every entry warns on stderr and ALLOWS.** That is deliberate, and it is the one thing not to "fix" while copying. Denying there sounds safer and is not: a session whose folder has no dispatcher above it then has *every* command denied, including the `cd` that would get it back to the project — no way out but editing the config or restarting. It was reproduced that way during this release, from nothing more than a scratch directory. A hook that cannot run says so loudly; it does not pretend to enforce, and it does not brick the session.
 
-   **Each entry says why on stderr before it exits.** A block with no reason reads as an unexplained failure and invites a retry loop — the `echo ... >&2` in the command is not decoration.
+   What stops a broken install from quietly shipping is **`scripts/validate.py` check 13**, which refuses any config that names a file `setup-skeleton` does not install, plus the dispatcher-present check in item 4 — neither of which existed when BL-015 shipped.
+
+   **"Allow" is not the same word in every tool.** Claude Code, Codex and Windsurf read exit 0; Gemini needs `{"decision":"allow"}` on stdout; Cursor needs `{"permission":"allow"}`. A bare `exit 0` under Cursor or Gemini is a hook *error*, not an allow. Copy each tool's entry from that tool's shipped config rather than adapting Claude's.
 
    This sits inside a JSON string, so each `"` in it must be written `\"`. **Parse each file with a JSON reader afterwards** — a malformed config means no hooks at all, which fails open in exactly the way this step exists to fix.
 
