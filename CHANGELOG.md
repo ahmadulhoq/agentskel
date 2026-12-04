@@ -4,6 +4,47 @@
      Format: ## [DATE] — [Short Description]
      Include: what changed, why, files affected, any risks. -->
 
+## 2026-12-04 — v1.69.1 fourth review pass: CDPATH, a check matching nothing, six inverted doc lines
+
+Third `/code-review` on PR #62: 11 findings, all verified.
+
+**CDPATH corrupted the dispatcher.** `$(cd "$(dirname ...)" && pwd)` breaks
+whenever CDPATH is set: the finder invokes `run` by a relative path, `cd`
+consults CDPATH for it, and a CDPATH `cd` ECHOES its chosen directory — so
+DIR became two lines and every hook looked missing. Now
+`${BASH_SOURCE[0]%/*}`. The same hazard was in all five suites: `CDPATH=.`
+made the path-resolution suite skip 258 of 279 cases, caught only by its own
+case count. All now neutralise CDPATH. No other shipped hook was affected.
+
+**The dispatcher's deny was a fail-open for 2 of 5 tools.** The same `run` is
+installed everywhere but spoke only Claude's exit-code contract; under Cursor
+and Gemini a bare exit 2 is a hook ERROR, not a deny. It now warns and allows
+in the contract of whichever tool it sits in, read off its own path — which
+also closes BL-020 and removes the last brick risk.
+
+**Check 13's third path was never checked.** HOOK_MSG_RE matched 0 of 29
+shipped commands, so "the three paths agree" was a claim about two — in the
+check written to stop exactly that drift. Fixed, mutation-tested three ways.
+
+**A skip became a bypass:** the CWD_BRANCH arm added yesterday let
+`cd <project> && git commit` from inside .memory/ skip every skeleton check.
+Now consulted only when the command names no other directory.
+
+**Six doc lines said the opposite of shipped behaviour** — setup-skeleton and
+sync-skeleton still described the fail-closed shape, the dangerous way round:
+an operator who skips the dispatcher sees commands working and concludes the
+install is fine. And sync-skeleton's generic refresh table never listed `run`,
+so no routine sync would ever update or repair the dispatcher.
+
+Two pre-existing gaps logged rather than fixed: BL-021 (`git -C <dir> commit`
+never reaches the structural checks) and BL-022 (hooks bind to the outer
+project from inside a nested repo).
+
+279/279, 169/169, 81/81, 13/13, 662 ok across 14 checks, every suite also run
+under CDPATH and a stale CLAUDE_PROJECT_DIR. 24 mutation tests.
+
+affected: setup-skeleton, sync-skeleton
+
 ## 2026-12-04 — v1.69.1 third review pass: the guard did not guard, and failing closed bricked a session
 
 A second `/code-review` on PR #62 returned 13 findings. All were verified

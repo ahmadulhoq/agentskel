@@ -193,4 +193,5 @@
 | _hook_commands | function | scripts/validate.py |
 | check_hook_install_coverage | function | scripts/validate.py |
 | check_agents_mirror_parity | function | scripts/validate.py |
+| allow | function | core/claude-hooks/run |
 | main | function | scripts/validate.py |
