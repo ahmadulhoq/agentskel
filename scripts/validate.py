@@ -752,9 +752,6 @@ HOOK_INSTALL_SECTIONS = {
     ".windsurf": "**Windsurf**",
     ".codex": "**Codex**",
 }
-# Sections that end a hook-install section without owning one of their own.
-HOOK_SECTION_TERMINATORS = ("**Copilot**",)
-
 # A hook command names its tool's hook folder in three places that must agree:
 # the `-x` test the walk-up loop runs, the message it prints when nothing is
 # found, and the `exec` that finally hands over. Nothing else checks them, and
@@ -762,7 +759,11 @@ HOOK_SECTION_TERMINATORS = ("**Copilot**",)
 # EVERY tool's folder, so an exec naming the wrong tool still resolves there).
 HOOK_TEST_RE = re.compile(r'\[ ! -x "\$d/(\.[a-z]+)/hooks/run" \]')
 HOOK_EXEC_RE = re.compile(r"exec (\.[a-z]+)/hooks/run ([\w.-]+)")
-HOOK_MSG_RE = re.compile(r"has no (\.[a-z]+)/hooks/run")
+# The not-found message names BOTH the hook and the folder. It is the third
+# copy of information the exec clause already carries, so it is the one most
+# likely to drift -- and the first version of this regex matched 0 of the 29
+# shipped commands, which made "the three paths agree" a claim about two.
+HOOK_MSG_RE = re.compile(r"agentskel: ([\w.-]+) did not run - no (\.[a-z]+)/hooks/run")
 
 # The setup-skeleton section headers, in both copies. `(if `x` in Supported
 # Tools)` is the shape every tool section uses, including Copilot, which owns
@@ -869,12 +870,24 @@ def check_hook_install_coverage() -> Result:
                 r.bad(f"{rel}: a hook command has no walk-up test or no exec clause: {cmd[:60]!r}")
                 continue
             hook = e.group(2)
-            dots = {t.group(1), e.group(1)} | ({m.group(1)} if m else set())
+            if not m:
+                r.bad(
+                    f"{rel}: hook '{hook}' has no not-found message naming the hook "
+                    f"and folder -- a hook that cannot run must say which one it was"
+                )
+                continue
+            dots = {t.group(1), e.group(1), m.group(2)}
             if dots != {expect_dot}:
                 r.bad(
                     f"{rel}: hook '{hook}' names {sorted(dots)} but this config "
-                    f"installs into {expect_dot}/hooks/ -- the paths inside one "
-                    f"command must agree, or it resolves to another tool's dispatcher"
+                    f"installs into {expect_dot}/hooks/ -- the walk-up test, the "
+                    f"message and the exec must agree, or it resolves to another "
+                    f"tool's dispatcher"
+                )
+            elif m.group(1) != hook:
+                r.bad(
+                    f"{rel}: the not-found message says '{m.group(1)}' but the entry "
+                    f"execs '{hook}' -- the message would name the wrong hook"
                 )
             else:
                 r.ok()
@@ -923,6 +936,7 @@ def check_hook_install_coverage() -> Result:
     # templates, CI stays green while this repo's sessions run different hooks.
     own = REPO / ".claude/settings.json"
     tpl = REPO / "core/claude-hooks/settings.json"
+    need: set[str] = set()
     if own.exists():
         if _read(own) != _read(tpl):
             r.bad(".claude/settings.json has drifted from core/claude-hooks/settings.json")
@@ -930,7 +944,7 @@ def check_hook_install_coverage() -> Result:
             r.ok()
         # Absence is the drift that matters -- it is literally the bug being
         # fixed -- so every file this repo's own config names must BE there.
-        need = {"run"}
+        need.add("run")
         for cmd in _hook_commands(own):
             e = HOOK_EXEC_RE.search(cmd)
             if e:
@@ -946,9 +960,11 @@ def check_hook_install_coverage() -> Result:
             else:
                 r.ok()
     # Anything else installed alongside them must match too (the helpers).
+    # `need` is already covered above, including its absence; re-checking it
+    # here would report the same drift twice.
     for src in sorted(glob.glob(str(REPO / "core/claude-hooks/*"))):
         src_path = Path(src)
-        if src_path.name.endswith(".test.sh"):
+        if src_path.name.endswith(".test.sh") or src_path.name in need:
             continue
         mirror = REPO / ".claude/hooks" / src_path.name
         if not mirror.exists():
