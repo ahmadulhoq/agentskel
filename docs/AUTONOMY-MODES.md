@@ -79,14 +79,14 @@ The mode is about eliminating **the "approve every tool call" tax**, not about e
 
 Enforcement lives inside `.claude/settings.json`. Under Claude Code it is now a **single** layer — the allowlist — with auto mode's classifier behind it; the other tools keep both layers:
 
-**Layer 1 — expanded `permissions.allow` allowlist:**
+**Layer 1 — a deliberately narrow `permissions.allow` allowlist:**
 
 The template ships pre-approvals for read-only ops (already in v1.66.0) plus safe writes and safe git operations:
 
-- Reads: `ls`, `cat`, `grep`, `find`, `git log`, `git status`, `git diff`, etc.
+- Reads: `ls`, `cat`, `grep`, `git log`, `git status`, `git diff`, etc. (`find` was dropped in v1.70.0 — it also matches `-delete` and `-exec rm`.)
 - Writes: `Edit(**)`, `Write(**)` — file edits within the project
-- Git: `git add`, `git commit`, `git push`, `git pull`, `git fetch`, `git checkout`, `git merge`, `git stash`, `git worktree`
-- GitHub CLI: `gh pr *`, `gh issue *`, and read-only `gh api` (`--method GET` / `-X GET`). `gh api *` wholesale was narrowed in v1.67.1: it can delete the repository.
+- Git: `git add`, `git commit`, `git merge`, and the read-only queries. **v1.70.0 dropped `git push`, `git pull`, `git fetch`, `git checkout`, `git branch`, `git stash`, `git worktree` and `git remote`** — each also matched a destructive form, and an allow rule resolves before the classifier, so a broad rule hides the dangerous variant from the only thing left watching.
+- GitHub CLI: `gh pr view|list|checks|diff|create|comment`, `gh issue view|list`, and read-only `gh api` (v1.70.0 narrowed the first two from `gh pr *` / `gh issue *`, which also matched merging, closing and deleting) (`--method GET` / `-X GET`). `gh api *` wholesale was narrowed in v1.67.1: it can delete the repository.
 
 **Layer 2 — `pre-bash-safety.sh` hook (every tool with hooks EXCEPT Claude Code, since v1.70.0):**
 
@@ -100,7 +100,7 @@ Blocks destructive patterns with exit code 2 + a stderr message, **regardless of
 > engine is still installed under `.claude/hooks/`, so re-enabling it is one
 > entry under `PreToolUse` → `Bash`. Everything below applies to Gemini CLI,
 > Cursor, Windsurf and Codex, which have no classifier. See
-> `AUTOPILOT-DESIGN-REVIEW.md` (lands with PR #63) for how that decision was reached.
+> the Autopilot design review (`docs/AUTOPILOT-DESIGN-REVIEW.md`, added separately) for how that decision was reached.
 
 One rule engine serves every tool that wires it: `core/claude-hooks/pre-bash-safety.sh` with its helpers `pre-bash-heredocs.py` and `pre-bash-commands.py`. Gemini CLI, Cursor, Windsurf and Codex run it through a thin wrapper of their own (`core/<tool>-hooks/pre-bash-safety.sh`) that converts their hook JSON. Copilot has no hooks. The v1.69.0 engine was developed in MCU-Watchlist over five rounds of independent adversarial review and upstreamed with its 387-case suite. It then took in MCU-Watchlist's PR #167 (every git rule decided per command, six review rounds) and PR #179 (the rm floor reads each `rm`'s own arguments; flags written in a variable or an `echo` in the same command count), merged with agentskel's own v1.69.0 rules. The suite has about 1,350 cases.
 
@@ -179,7 +179,7 @@ main`, `git status`, `rm` of a hyphenated file) still run.
 
 Even in Autopilot, these keep the agent honest:
 
-1. **Anything the safety hook blocks** (list above).
+1. **Anything the safety hook blocks** (list above) — *in the tools that wire it.* Under Claude Code (v1.70.0+) the hook is not wired, so this is instead whatever auto mode's classifier blocks or asks about.
 2. **Out-of-project paths.** Writes outside the repo root (parent dirs, `/tmp`, system dirs) aren't in `Edit(**)`/`Write(**)` scope — harness prompts.
 3. **Dependency upgrades.** Behavioral rule — the agent asks before running `pip install`, `npm install`, `bundle update`, etc.
 4. **Sacred behaviors.** Behavioral rule — the agent never modifies `.memory/SACRED.md`-listed behavior without explicit human approval.
@@ -190,7 +190,7 @@ Even in Autopilot, these keep the agent honest:
 
 - **Persistent only:** edit `.memory/CONFIG.md` `Autopilot Mode` field to `on` or `off`.
 - **No one-shot prefix.** Autopilot is a sustained working style.
-- **Toggling the flag does NOT reload the harness.** The `permissions.allow` allowlist and the safety hook are always active whenever this settings.json is loaded. The flag is a **posture indicator** — reminds you what mode you're in, surfaces the session-start banner, informs behavioral rule application. Whether the harness prompts you is determined by settings.json at session start, not by the flag at runtime.
+- **Toggling the flag does NOT reload the harness.** The `permissions.allow` allowlist is always active whenever this settings.json is loaded. The flag is a **posture indicator** — reminds you what mode you're in, surfaces the session-start banner, informs behavioral rule application. Whether the harness prompts you is determined by settings.json at session start, not by the flag at runtime.
 
 If you flip the flag from `off` to `on` mid-session and want the harness prompts to actually change, restart your tool.
 
@@ -232,7 +232,7 @@ Claude Code shipped its own **Auto Mode** starting in v2.1.183 (June 19, 2026), 
 
 **When to disable one:**
 
-- If you're **Claude-only**: that is now the shipped default — the hook is not wired. Re-wire it only for headless runs (it doesn't conflict) or comment it out of `.claude/settings.json` PreToolUse for cleaner logs. Recommend leaving it — near-zero cost, one extra layer of specific pattern coverage.
+- If you're **Claude-only**: nothing to do — not wiring the hook is the shipped default from v1.70.0. The one case worth acting on is a **headless** deployment (`claude -p`, the Agent SDK, CI), which gets no classifier: there, add the hook back. Recommendation: leave the shipped default alone for interactive work, and re-wire only where there is no classifier to defer to. Historical note (pre-v1.70.0): the advice here used to be to keep the hook for one extra layer of specific pattern coverage.
 - If you're **cross-tool** (Gemini/Cursor/Windsurf too): keep our hook — Claude Code Auto Mode won't cover those tools.
 - If you want to **loosen** protection (e.g., allow `git branch -D` for a specific task): temporarily disable Autopilot Mode + use Claude Code's `--dangerously-skip-permissions` for that command only. Do not remove patterns from the hook globally.
 

@@ -20,9 +20,10 @@
       "Bash(git status*)",
       "Bash(git diff*)",
       "Bash(git show*)",
-      "Bash(git remote*)",
       "Bash(git ls-files*)",
       "Bash(git rev-parse*)",
+      "Bash(git remote -v)",
+      "Bash(git remote get-url*)",
       "Bash(git config --get *)",
       "Bash(git branch)",
       "Bash(git branch --list*)",
@@ -32,8 +33,6 @@
       "Bash(git add *)",
       "Bash(git commit *)",
       "Bash(git merge *)",
-      "Bash(git pull*)",
-      "Bash(git fetch*)",
       "Bash(gh pr view*)",
       "Bash(gh pr list*)",
       "Bash(gh pr checks*)",
@@ -46,7 +45,8 @@
       "Bash(gh api -X GET *)",
       "Edit(**)",
       "Write(**)"
-    ]
+    ],
+    "_headless": "Auto mode's classifier covers what this list does not pre-approve -- but it is the starting mode for INTERACTIVE terminal and VS Code sessions only. It is off by default for `claude -p` and the Agent SDK, where PreToolUse hooks still run. If you run Claude Code headless, re-wire the blocklist in that environment by adding to hooks.PreToolUse (matcher Bash): the finder command from any other tool's config with .claude as the folder and pre-bash-safety.sh as the hook. The file is installed for exactly this."
   },
   "hooks": {
     "PreToolUse": [

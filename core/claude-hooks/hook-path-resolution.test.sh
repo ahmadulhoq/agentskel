@@ -239,22 +239,31 @@ chmod +x "$PROJ/.claude/hooks/stdin-echo.sh"
 BASE=$(commands "$REPO/core/claude-hooks/settings.json" | head -1)
 BASE_HOOK=$(hookname "$BASE")
 PAYLOAD='{"tool_input":{"command":"git status"},"cwd":"/x"}'
+STDIN_SRCS=("$REPO/core/claude-hooks/run" "$REPO/.claude/hooks/run")
+STDIN_CWDS=("." "scripts" ".memory")
 # An empty pattern makes ${BASE//.../...} a no-op, so without this guard the
-# six cases below would run the REAL first hook and fail with "hook received
+# cases below would run the REAL first hook and fail with "hook received
 # <pwd>" -- blaming stdin for what is actually an unparseable command. Fail the
-# same six cases, with the real reason, rather than continuing.
+# same cases, with the real reason. The count is DERIVED from the same lists
+# the loops iterate, so adding a folder here cannot leave the two out of step
+# and report "cases were skipped" instead.
 if [ -z "$BASE_HOOK" ]; then
-    for _ in 1 2 3 4 5 6; do
-        bad "stdin: cannot tell which hook the first Claude entry runs (no exec clause?)"
+    for _src in "${STDIN_SRCS[@]}"; do
+        for _cwd in "${STDIN_CWDS[@]}"; do
+            bad "stdin: cannot tell which hook the first Claude entry runs (no exec clause?)"
+        done
     done
-    STDIN_CMD=
+    STDIN_SRCS=()
+else
+    # Assigned plainly, never as ${STDIN_CMD-default}: that form honours an
+    # exported STDIN_CMD from the caller's environment, which would silently
+    # replace the derived command and blame the dispatcher for the mismatch.
+    STDIN_CMD=${BASE//$BASE_HOOK/stdin-echo.sh}
 fi
-STDIN_CMD=${STDIN_CMD-${BASE//$BASE_HOOK/stdin-echo.sh}}
-for src in "$REPO/core/claude-hooks/run" "$REPO/.claude/hooks/run"; do
-    [ -n "$STDIN_CMD" ] || continue
+for src in ${STDIN_SRCS[@]+"${STDIN_SRCS[@]}"}; do
     [ -x "$src" ] || { bad "stdin: $src is missing or not executable"; continue; }
     cp "$src" "$PROJ/.claude/hooks/run"; chmod +x "$PROJ/.claude/hooks/run"
-    for cwd in "." "scripts" ".memory"; do
+    for cwd in "${STDIN_CWDS[@]}"; do
         out=$( cd "$PROJ/$cwd" && printf '%s' "$PAYLOAD" | sh -c "$STDIN_CMD" 2>/dev/null )
         rc=$?
         if [ "$rc" != 2 ]; then bad "stdin via ${src#$REPO/} from $cwd/: exit $rc (expected 2)"

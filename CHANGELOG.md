@@ -33,11 +33,20 @@ hook was patching the hole the config opened.
   (or agentskel's own `.claude/settings.json`). The file and its helpers stay
   on disk; re-enabling is one config entry.
 - The eight broad allow patterns are replaced by narrow ones. `git merge`,
-  `git checkout -b`, `git commit`, `gh pr view|list|checks|diff` and the
-  read-only commands still resolve immediately and never prompt. The forms that
-  also matched something destructive — `git checkout *`, `git push *`,
-  `git branch*`, `git stash*`, `git worktree*`, `gh pr *`, `gh issue *`,
-  `find *` — now reach the classifier.
+  `git commit`, `gh pr view|list|checks|diff` and the read-only commands still
+  resolve immediately. The forms that also matched something destructive —
+  `git checkout *`, `git push *`, `git branch*`, `git stash*`,
+  `git worktree*`, `gh pr *`, `gh issue *`, `find *` — now reach the
+  classifier. So do `git fetch*`, `git pull*` and `git remote*`: a refspec like
+  `+main:main` force-updates a local ref, and `git remote remove` needs no more
+  trust than the rest. `git remote -v` and `git remote get-url` stay.
+
+  **Reaching the classifier is not the same as prompting.** It approves
+  ordinary work silently: across this release's development `python3`, `cp`,
+  `chmod`, `mktemp`, `bash` and `gh run watch` matched no allow rule and never
+  prompted once. An allow rule is worth adding only where a *pause* would be
+  unacceptable, not merely unwelcome — and every rule added is one the
+  classifier will never see.
 
 **What did not change.** Gemini, Cursor, Windsurf and Codex have no classifier,
 so their wrappers and the shared engine are untouched: `core/gemini-hooks/`,
