@@ -941,13 +941,37 @@ def check_hook_install_coverage() -> Result:
         r.bad("core/claude-hooks/settings.headless.json is missing -- headless sessions "
               "(claude -p, the Agent SDK) get no classifier and would have no guard at all")
     else:
-        hooks = [c for c in _hook_commands(headless)
-                 if (m := HOOK_EXEC_RE.search(c)) and m.group(2) == "pre-bash-safety.sh"]
-        if not hooks:
-            r.bad("core/claude-hooks/settings.headless.json does not wire pre-bash-safety.sh; "
-                  "that is the only thing it exists to do")
+        # Not _hook_commands: that walks the whole document, so an entry moved
+        # to PostToolUse or given an Edit matcher would still satisfy it while
+        # never running before a shell command. Read the exact position.
+        doc = json.loads(_read(headless))
+        wired = [
+            h for entry in doc.get("hooks", {}).get("PreToolUse", [])
+            if entry.get("matcher") == "Bash"
+            for h in entry.get("hooks", [])
+            if (m := HOOK_EXEC_RE.search(h.get("command", ""))) and m.group(2) == "pre-bash-safety.sh"
+        ]
+        if not wired:
+            r.bad("core/claude-hooks/settings.headless.json does not wire pre-bash-safety.sh "
+                  "under PreToolUse with matcher Bash; that is the only thing it exists to do")
+        elif any("exit 0" in h["command"] for h in wired):
+            r.bad("core/claude-hooks/settings.headless.json allows when the dispatcher is not "
+                  "found. This config is for sessions with no classifier behind it, and nobody "
+                  "reads stderr in a headless run: every not-found path must deny (exit 2)")
+        elif any(h.get("onFailure") != "block" for h in wired):
+            r.bad("core/claude-hooks/settings.headless.json does not set onFailure=block; a hook "
+                  "that times out or cannot start would let the command run, and here there is "
+                  "no classifier to catch it")
         else:
             r.ok()
+        # Nothing else requires the file itself to be installed: check 13's
+        # `referenced` set only ever holds hook script names from exec clauses.
+        for doc_rel in docs:
+            if "settings.headless.json" in docs[doc_rel]:
+                r.ok()
+            else:
+                r.bad(f"{doc_rel} never copies settings.headless.json, so a fresh install "
+                      f"would have no re-wire for headless sessions")
         own_headless = REPO / ".claude/settings.headless.json"
         if not own_headless.exists():
             r.bad(".claude/settings.headless.json is missing (template exists)")

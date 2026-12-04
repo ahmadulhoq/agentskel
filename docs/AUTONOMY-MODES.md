@@ -151,16 +151,6 @@ while every spelling of the destructive forms is still caught. If the reader can
   - One cause of "cannot start" is closed as of **v1.69.1**. A tool runs its hook command from the session's **current folder**, and every config the skeleton had shipped named the hook by a bare relative path, so from a subfolder — or from the `.memory/` worktree — the shell simply could not find it. Exit 127 is not a blocking status, so the command ran unchecked, silently. Upstream MCU-Watchlist measured 479 of 3,584 replayed commands skipped this way. Every hook command now walks up from the session's folder to the project root using shell builtins only, `cd`s there, and hands over to a dispatcher (`.claude/hooks/run`). Resolving the *path* alone is not enough and was the first attempt here: a hook that is found but runs in the wrong folder reads the wrong repository — `stop-verify` reports a dirty `.memory/` worktree as "uncommitted project files", and `[ -d ".memory" ]` is false from any subfolder, so the memory check silently passes. No `git` (it answers the wrong repository inside a submodule or vendored clone, and nothing at all when it refuses the directory over `safe.directory`), no `CLAUDE_PROJECT_DIR` (only Claude Code sets it, and a stale inherited value would silently point at another project), and no subprocesses in the walk itself, so finding the root costs nothing per command. **If the dispatcher is not found, the entry says so on stderr and allows.** A guard that cannot run must not brick the session: denying there also denies the `cd` that would get back to the project, leaving no way out but editing the config or restarting — reproduced during v1.69.1 from nothing more than a scratch directory that happened to contain an `.agents/` folder. The hook enforces when it can run and says loudly when it cannot; what stops a broken install reaching you is `scripts/validate.py` check 13, which refuses a config naming any file `setup-skeleton` does not install. "Allow" is encoded per tool — exit 0 for Claude Code, Codex and Windsurf, `{"decision":"allow"}` for Gemini, `{"permission":"allow"}` for Cursor — because a bare exit 0 is a hook error, not an allow, under the last two. Covered by `core/claude-hooks/hook-path-resolution.test.sh`: every config's command from six folders including a nested repository, plus a stale `CLAUDE_PROJECT_DIR`, stdin passthrough, the dispatcher's own missing-hook branch, and both not-found shapes (a project whose dispatcher was never installed, and a folder that is not a project), each read in that tool's own contract. Whether `setup-skeleton` actually installs the dispatcher it points at is a separate guarantee no suite can give — `scripts/validate.py` check 13 owns it.
 
 **Asks instead of blocking (v1.68.0) — remote branch deletes that lose nothing.**
-
-> **Where this is reachable (v1.71.0).** The ask needs a tool with an approval
-> prompt, and only Claude Code has a verified one — the other four tools' wrappers
-> set `AGENTSKEL_NO_ASK=1` and block instead. Since v1.70.0 Claude Code does not
-> wire the hook by default, so the ask is reachable only in a project that
-> re-wires it: deliberately, or through `.claude/settings.headless.json`. That
-> file sets `AGENTSKEL_NO_ASK=1` too, because a headless run has nobody to answer
-> a prompt. So in the shipped configuration this path blocks everywhere; it asks
-> only where a human re-wired the hook into an interactive Claude Code session.
-
 `git push <remote> --delete <branch>…` (or `-d`) returns Claude Code's own
 approval prompt (`permissionDecision: "ask"`) instead of a block when every
 named branch's tip, as the remote has it now (`git ls-remote`), is already in
@@ -177,6 +167,15 @@ rule has run, so a delete chained with a blocked command is still blocked.
 **Claude Code only:** in the other tools a merged delete is blocked, because
 none has a verified approval prompt and an output they don't understand could
 be read as "allow".
+
+> **Where this is reachable (v1.71.0).** The ask needs a tool with an approval
+> prompt, and only Claude Code has a verified one — the other four tools' wrappers
+> set `AGENTSKEL_NO_ASK=1` and block instead. Since v1.70.0 Claude Code does not
+> wire the hook by default, so the ask is reachable only in a project that
+> re-wires it: deliberately, or through `.claude/settings.headless.json`. That
+> file sets `AGENTSKEL_NO_ASK=1` too, because a headless run has nobody to answer
+> a prompt. So in the shipped configuration this path blocks everywhere; it asks
+> only where a human re-wired the hook into an interactive Claude Code session.
 
 Verified by `core/claude-hooks/pre-bash-safety.test.sh` (rules; run it against
 an installed copy with `bash pre-bash-safety.test.sh <path>`) and
@@ -242,7 +241,7 @@ Claude Code shipped its own **Auto Mode** starting in v2.1.183 (June 19, 2026), 
 
 **When to disable one:**
 
-- If you're **Claude-only**: nothing to do — not wiring the hook is the shipped default from v1.70.0. The one case worth acting on is a **headless** deployment (`claude -p`, the Agent SDK, CI), which gets no classifier: from v1.71.0 `.claude/settings.headless.json` is the supported re-wire — point that run's `--settings` at it, or merge its `hooks` and `env` into the settings it already loads. Do not load it interactively. Recommendation: leave the shipped default alone for interactive work, and re-wire only where there is no classifier to defer to. Historical note (pre-v1.70.0): the advice here used to be to keep the hook for one extra layer of specific pattern coverage.
+- If you're **Claude-only**: nothing to do — not wiring the hook is the shipped default from v1.70.0. The one case worth acting on is a **headless** deployment (`claude -p`, the Agent SDK, CI), which gets no classifier: from v1.71.0 `.claude/settings.headless.json` is the supported re-wire — point that run's `--settings` at it, or merge its `hooks` and `env` into a settings file that **nothing interactive loads**. Not `.claude/settings.json`: a CI job running inside the repo loads that file, but so does every interactive session. Do not load it interactively. Recommendation: leave the shipped default alone for interactive work, and re-wire only where there is no classifier to defer to. Historical note (pre-v1.70.0): the advice here used to be to keep the hook for one extra layer of specific pattern coverage.
 - If you're **cross-tool** (Gemini/Cursor/Windsurf too): keep our hook — Claude Code Auto Mode won't cover those tools.
 - If you want to **loosen** protection (e.g., allow `git branch -D` for a specific task): temporarily disable Autopilot Mode + use Claude Code's `--dangerously-skip-permissions` for that command only. Do not remove patterns from the hook globally.
 

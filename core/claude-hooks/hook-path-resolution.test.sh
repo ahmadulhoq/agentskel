@@ -57,7 +57,9 @@ done < <(cd "$REPO" && ls core/*-hooks/settings*.json core/*-hooks/hooks.json 2>
 # WITHOUT a classifier loads, so a finder fault there is the most consequential
 # of the lot -- there is nothing behind it.
 CFGS+=(".claude/settings.json" ".claude/settings.headless.json")
-[ ${#CFGS[@]} -ge 6 ] || { echo "expected >=6 configs, found ${#CFGS[@]}"; exit 1; }
+# Floor, not a count: it must track the list below or it stops catching the
+# thing it exists for. 6 core templates + 2 installed Claude configs.
+[ ${#CFGS[@]} -ge 8 ] || { echo "expected >=8 configs, found ${#CFGS[@]}"; exit 1; }
 
 dotdir() { # core/<tool>-hooks/... -> .<tool>   | .claude/settings.json -> .claude
     case $1 in
@@ -212,10 +214,19 @@ for fixture in "$TMP/broken/sub" "$TMP/outside"; do
             out=$( cd "$fixture" && sh -c "$cmd" </dev/null 2>/dev/null ); rc=$?
             err=$( cd "$fixture" && sh -c "$cmd" </dev/null 2>&1 >/dev/null )
             got=$(classify "$dot" "$rc" "$out")
-            if [ "$got" != ALLOW ]; then
-                bad "$cfg in ${fixture##*/}: $h gave $got, want ALLOW (rc=$rc, out='${out:0:40}')"
+            # The headless config is the exception, deliberately. Warn-and-allow
+            # exists so a guard that cannot run cannot brick an INTERACTIVE
+            # session -- denying there also denies the `cd` that would get back
+            # to the project. A `claude -p` run has no session to rescue, nobody
+            # reading stderr, and no classifier behind it, so this one denies.
+            case $cfg in
+                *settings.headless.json) want=DENY ;;
+                *)                       want=ALLOW ;;
+            esac
+            if [ "$got" != "$want" ]; then
+                bad "$cfg in ${fixture##*/}: $h gave $got, want $want (rc=$rc, out='${out:0:40}')"
             elif [ -z "$err" ]; then
-                bad "$cfg in ${fixture##*/}: $h allowed SILENTLY -- a hook that did not run must say so"
+                bad "$cfg in ${fixture##*/}: $h was silent -- a hook that did not run must say so"
             else
                 ok
             fi

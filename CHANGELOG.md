@@ -2,7 +2,7 @@
 
 ## v1.71.0 — 2026-12-05
 
-### A re-wire path for sessions with no classifier, and the ASK path gets a caller again
+### A re-wire path for sessions with no classifier
 
 v1.70.0 unwired the blocklist under Claude Code because auto mode's classifier
 covers that ground. It does — but only where it runs. Auto mode is the starting
@@ -25,19 +25,24 @@ written by hand, so it cannot drift from the shape `validate.py` check 13
 enforces. Verified functionally, not just structurally: from a subfolder it
 blocks a force push and allows `git status`.
 
-**The merged-branch ASK path has a caller again (BL-024).** `pre-bash-safety`
+**The merged-branch ASK path: still no caller, now documented (BL-024).** `pre-bash-safety`
 returns Claude Code's own approval prompt instead of blocking when every named
 remote branch is already merged (v1.68.0). Only Claude Code had a verified ask
 contract, and the other four tools run with `AGENTSKEL_NO_ASK=1`, so when
 v1.70.0 unwired the Claude hook that path became unreachable in every shipped
-config — live, tested code with no caller, still documented as a feature. It is
-reachable again through this config, and through any project that re-wires the
-hook under Claude Code.
+config — live, tested code with no caller, still documented as a feature. It is reachable through any project that re-wires
+the hook into an *interactive* Claude Code session — but **not** through this
+config, which is the only re-wire the skeleton ships.
 
-But **not** in headless mode, which is exactly where this config is used: an
-ask returns a prompt, and in `claude -p` there is nobody to answer it. So the
-file sets `AGENTSKEL_NO_ASK=1` and the ask becomes a block there, for the same
-reason the other four tools' wrappers set it.
+That is deliberate: an ask returns a prompt, and in `claude -p` there is
+nobody to answer it, so the file sets `AGENTSKEL_NO_ASK=1` and the ask becomes
+a block — the same reason the other four tools' wrappers set it.
+
+So **BL-024 stays open**, with its state pinned down rather than guessed at:
+in every configuration the skeleton ships, this path blocks. It asks only where
+a human deliberately re-wires the hook interactively. The decision it needs —
+keep it for that case, or delete it with its tests — is unchanged by this
+release; what changed is that the answer is now written down.
 
 **Coverage.** Check 13 now requires the headless template to exist, to actually
 wire `pre-bash-safety.sh`, and to match its installed copy — the one config

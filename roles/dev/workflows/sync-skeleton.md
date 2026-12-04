@@ -220,7 +220,7 @@ Copilot's prompt files at `.github/prompts/*.prompt.md`.
 
 | Tool | Hook scripts | Settings/config |
 |---|---|---|
-| `claude` | `.claude/hooks/` — `run` (the dispatcher; `chmod +x` it — the `*.sh` globs do not match it), `pre-bash-safety.sh`, `pre-commit-check.sh`, `pre-memory-push.sh`, `pre-edit-check.sh`, `stop-verify.sh` | `.claude/settings.json` |
+| `claude` | `.claude/settings.headless.json` (the headless re-wire — refresh it like any other shipped file, or a project whose CI points at it keeps a stale finder command), `.claude/hooks/` — `run` (the dispatcher; `chmod +x` it — the `*.sh` globs do not match it), `pre-bash-safety.sh`, `pre-commit-check.sh`, `pre-memory-push.sh`, `pre-edit-check.sh`, `stop-verify.sh` | `.claude/settings.json` |
 | `antigravity` | `.gemini/hooks/` — same 4 (Gemini-format: JSON stdin/stdout, `BeforeTool`/`AfterAgent` events) | `.gemini/settings.json` |
 | `cursor` | `.cursor/hooks/` — same 4 (Cursor-format: `command` at stdin root, JSON `{permission,user_message,agent_message}` on stdout) | **`.cursor/hooks.json`** at workspace root (NOT `.cursor/hooks/`) |
 | `windsurf` | `.windsurf/hooks/` — 4 scripts from `core/windsurf-hooks/` (Windsurf-format: reads `tool_info.command_line` / `tool_info.file_path` from stdin; exit-code based) | `.windsurf/hooks.json` at workspace root; uses `pre_run_command` / `pre_write_code` / `post_cascade_response` |
@@ -877,7 +877,9 @@ v1.70.0 unwired the blocklist under Claude Code because auto mode's classifier c
 
 1. **Install the re-wire.** Copy `[SKELETON_PATH]/core/claude-hooks/settings.headless.json` → `.claude/settings.headless.json`. It wires `pre-bash-safety.sh` and nothing else, and it is inert unless something loads it, so installing it changes nothing for interactive work.
 
-2. **Ask whether this project runs Claude Code headless** — a CI job, a cron, a script calling `claude -p`, anything on the Agent SDK. If it does, point that run's `--settings` at the file, or merge its `hooks` and `env` into the settings that run already loads. `env` is read from the settings file regardless of how `claude` was launched, so either route works.
+2. **Ask whether this project runs Claude Code headless** — a CI job, a cron, a script calling `claude -p`, anything on the Agent SDK. If it does, point that run's `--settings` at the file, or merge its `hooks` and `env` into a settings file that **nothing interactive loads**. Not `.claude/settings.json`: a CI job running inside the repo loads that file, but so does every interactive session, and putting the blocklist back in front of the classifier is exactly what v1.70.0 removed.
+
+   **Also set `AGENTSKEL_NO_ASK=1` in the CI environment itself.** The file sets it under `env`, but whether a `--settings` file's `env` reaches the hook subprocess is not verified — the environment variable is the certain path, and without it a merged-branch delete returns an approval prompt that a headless run cannot answer.
 
 3. **Do not load it in interactive sessions.** There the classifier already covers this ground, and the hook on top of it only reproduces the false positives v1.70.0 removed.
 
