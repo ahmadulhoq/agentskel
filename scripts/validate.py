@@ -21,7 +21,9 @@ Checks:
                              in all 5 inline-rule templates + installed copies
   11. changelog presence   — CHANGELOG.md has a section for the current VERSION
   12. unreleased changes   — no skeleton file changed since VERSION last moved (incl. uncommitted; a branch carrying its own bump passes)
-  13. hook install cover.  — every file a shipped hook config references is copied by setup-skeleton, and agentskel's own .claude/hooks mirrors the template
+  13. hook install cover.  — every file a shipped hook config references is copied by BOTH setup-skeleton copies, the three paths inside each hook command
+                             agree, and agentskel's own .claude/hooks mirrors the template
+  14. .agents/ parity      — every .agents/ file is byte-identical to its core/ or roles/ source
 
 Usage:
   scripts/validate.py            # run all checks; exit 1 on any failure
@@ -753,7 +755,20 @@ HOOK_INSTALL_SECTIONS = {
 # Sections that end a hook-install section without owning one of their own.
 HOOK_SECTION_TERMINATORS = ("**Copilot**",)
 
-HOOK_CMD_DISPATCHER_RE = re.compile(r"\.([a-z]+)/hooks/run")
+# A hook command names its tool's hook folder in three places that must agree:
+# the `-x` test the walk-up loop runs, the message it prints when nothing is
+# found, and the `exec` that finally hands over. Nothing else checks them, and
+# a mismatch is invisible to every suite (they build a fake project containing
+# EVERY tool's folder, so an exec naming the wrong tool still resolves there).
+HOOK_TEST_RE = re.compile(r'\[ ! -x "\$d/(\.[a-z]+)/hooks/run" \]')
+HOOK_EXEC_RE = re.compile(r"exec (\.[a-z]+)/hooks/run ([\w.-]+)")
+HOOK_MSG_RE = re.compile(r"has no (\.[a-z]+)/hooks/run")
+
+# The setup-skeleton section headers, in both copies. `(if `x` in Supported
+# Tools)` is the shape every tool section uses, including Copilot, which owns
+# no hooks but does end the section before it.
+HOOK_SECTION_HDR_RE = re.compile(
+    r"^\*\*[^*\n]+\*\*\s*\(if `[a-z]+` in Supported Tools\):", re.M)
 
 
 def _hook_commands(path: Path) -> list[str]:
@@ -796,109 +811,197 @@ def check_hook_install_coverage() -> Result:
     dispatcher exactly like a missing one.
     """
     r = Result("hook install coverage")
-    doc_path = REPO / "roles/dev/workflows/setup-skeleton.md"
-    doc = _read(doc_path)
 
-    # Slice the doc into per-tool sections by header position.
-    marks: list[tuple[int, str]] = []
-    for dot, header in HOOK_INSTALL_SECTIONS.items():
-        idx = doc.find(header)
-        if idx < 0:
-            r.bad(f"setup-skeleton.md: no section headed {header} (for {dot}/hooks/)")
-            continue
-        marks.append((idx, dot))
-    for term in HOOK_SECTION_TERMINATORS:
-        idx = doc.find(term)
-        if idx >= 0:
-            marks.append((idx, ""))
-    marks.sort()
-    sections: dict[str, str] = {}
-    for i, (start, dot) in enumerate(marks):
-        end = marks[i + 1][0] if i + 1 < len(marks) else len(doc)
-        if dot:
-            sections[dot] = doc[start:end]
+    # BOTH copies. Agents execute `.agents/workflows/`; `roles/dev/workflows/`
+    # is the source. Checking only one lets the other lose an install step with
+    # CI green -- verified by deleting the Codex dispatcher copy from .agents/
+    # alone, which this check previously passed.
+    docs = {
+        rel: _read(REPO / rel)
+        for rel in ("roles/dev/workflows/setup-skeleton.md",
+                    ".agents/workflows/setup-skeleton.md")
+        if (REPO / rel).exists()
+    }
+    if len(docs) != 2:
+        r.bad("setup-skeleton.md missing from roles/dev/workflows/ or .agents/workflows/")
+        return r
+
+    def sections_of(doc: str) -> dict[str, str]:
+        """Slice the doc into per-tool sections by header position."""
+        starts = [m.start() for m in HOOK_SECTION_HDR_RE.finditer(doc)]
+        out: dict[str, str] = {}
+        if not starts:
+            return out
+        # The last tool section ends at the next top-level break, not at EOF --
+        # otherwise it swallows every later line in the file and any stray
+        # `Copy ... .codex/hooks/x` below would satisfy it.
+        tail = len(doc)
+        for mark in ("\n## ", "\n---\n"):
+            i = doc.find(mark, starts[-1])
+            if i != -1:
+                tail = min(tail, i)
+        bounds = starts + [tail]
+        for i, begin in enumerate(starts):
+            chunk = doc[begin:bounds[i + 1]]
+            for dot, header in HOOK_INSTALL_SECTIONS.items():
+                if chunk.startswith(header):
+                    out[dot] = chunk
+        return out
 
     configs = sorted(
         glob.glob(str(REPO / "core/*-hooks/settings.json"))
         + glob.glob(str(REPO / "core/*-hooks/hooks.json"))
     )
     if not configs:
-        r.bad("no core/*-hooks/*.json configs found — the glob or the layout changed")
+        r.bad("no core/*-hooks/*.json configs found -- the glob or the layout changed")
         return r
 
     for cfg in configs:
         path = Path(cfg)
         rel = path.relative_to(REPO)
+        expect_dot = "." + path.parent.name[: -len("-hooks")]
         referenced: set[str] = set()
-        dots: set[str] = set()
+
         for cmd in _hook_commands(path):
-            m = HOOK_CMD_DISPATCHER_RE.search(cmd)
-            if not m:
+            t, e, m = (HOOK_TEST_RE.search(cmd), HOOK_EXEC_RE.search(cmd),
+                       HOOK_MSG_RE.search(cmd))
+            if not (t and e):
+                r.bad(f"{rel}: a hook command has no walk-up test or no exec clause: {cmd[:60]!r}")
                 continue
-            dots.add(f".{m.group(1)}")
+            hook = e.group(2)
+            dots = {t.group(1), e.group(1)} | ({m.group(1)} if m else set())
+            if dots != {expect_dot}:
+                r.bad(
+                    f"{rel}: hook '{hook}' names {sorted(dots)} but this config "
+                    f"installs into {expect_dot}/hooks/ -- the paths inside one "
+                    f"command must agree, or it resolves to another tool's dispatcher"
+                )
+            else:
+                r.ok()
             referenced.add("run")
-            referenced.add(cmd.split()[-1])
+            referenced.add(hook)
+
         if not referenced:
             continue
-        if len(dots) != 1:
-            r.bad(f"{rel}: commands target {sorted(dots) or 'no'} hook folder(s); expected exactly one")
-            continue
-        dot = dots.pop()
-        section = sections.get(dot)
-        if section is None:
-            r.bad(f"{rel}: references {dot}/hooks/ but setup-skeleton.md has no section for it")
-            continue
-        lines = section.splitlines()
-        # Only COPY instructions count. A chmod line names the same paths, so
-        # counting it would let the copy be deleted while this check stayed
-        # green — which is exactly the failure being guarded against. Keyed on
-        # the copy arrow / the word Copy, not on the absence of "chmod": the
-        # Claude and Gemini copy steps say "and `chmod +x` the dispatcher" in
-        # the same breath.
-        copy_lines = [ln for ln in lines if "\u2192" in ln or "Copy" in ln]
-        for name in sorted(referenced):
-            dest = f"{dot}/hooks/{name}"
-            # Either the explicit destination path, or the file named on a line
-            # that copies into the hooks folder (the Claude section copies
-            # several files into `.claude/hooks/` in one instruction).
-            token = re.compile(r"(?:^|[`/\s])" + re.escape(name) + r"(?:$|[`\s,)])")
-            if any(dest in ln or (f"{dot}/hooks" in ln and token.search(ln)) for ln in copy_lines):
+
+        for doc_rel, doc in docs.items():
+            section = sections_of(doc).get(expect_dot)
+            if section is None:
+                r.bad(f"{doc_rel}: no section for {expect_dot}/hooks/, which {rel} requires")
+                continue
+            lines = section.splitlines()
+            # Only COPY instructions count. A chmod line names the same paths, so
+            # counting it would let the copy be deleted while this check stayed
+            # green -- which is exactly the failure being guarded against. Keyed
+            # on the copy arrow / the word Copy, not on the absence of "chmod":
+            # the Claude and Gemini copy steps say "and `chmod +x` the
+            # dispatcher" in the same breath.
+            copy_lines = [ln for ln in lines if "\u2192" in ln or "Copy" in ln]
+            for name in sorted(referenced):
+                dest = f"{expect_dot}/hooks/{name}"
+                token = re.compile(r"(?:^|[`/\s])" + re.escape(name) + r"(?:$|[`\s,)])")
+                if any(dest in ln or (f"{expect_dot}/hooks" in ln and token.search(ln))
+                       for ln in copy_lines):
+                    r.ok()
+                else:
+                    r.bad(
+                        f"{doc_rel}: {rel} references {dest}, but the "
+                        f"{HOOK_INSTALL_SECTIONS[expect_dot]} section never copies it "
+                        f"-- a fresh install would not have it"
+                    )
+            if any("chmod" in ln and f"{expect_dot}/hooks/run" in ln for ln in lines):
                 r.ok()
             else:
                 r.bad(
-                    f"{rel}: references {dest}, but the setup-skeleton "
-                    f"{HOOK_INSTALL_SECTIONS[dot]} section never copies it — "
-                    f"a fresh install would not have it"
+                    f"{doc_rel}: the {HOOK_INSTALL_SECTIONS[expect_dot]} section never "
+                    f"chmods {expect_dot}/hooks/run by name (the `*.sh` glob does not "
+                    f"match it, and the finder's -x test makes a non-executable "
+                    f"dispatcher a missing one)"
                 )
-        if any("chmod" in ln and f"{dot}/hooks/run" in ln for ln in lines):
-            r.ok()
-        else:
-            r.bad(
-                f"{rel}: the setup-skeleton {HOOK_INSTALL_SECTIONS[dot]} section never "
-                f"chmods {dot}/hooks/run by name (the `*.sh` glob does not match it, and "
-                f"the finder's -x test makes a non-executable dispatcher a missing one)"
-            )
 
     # agentskel runs its own skeleton. If the installed copies drift from the
     # templates, CI stays green while this repo's sessions run different hooks.
-    installed = REPO / ".claude/hooks"
+    own = REPO / ".claude/settings.json"
+    tpl = REPO / "core/claude-hooks/settings.json"
+    if own.exists():
+        if _read(own) != _read(tpl):
+            r.bad(".claude/settings.json has drifted from core/claude-hooks/settings.json")
+        else:
+            r.ok()
+        # Absence is the drift that matters -- it is literally the bug being
+        # fixed -- so every file this repo's own config names must BE there.
+        need = {"run"}
+        for cmd in _hook_commands(own):
+            e = HOOK_EXEC_RE.search(cmd)
+            if e:
+                need.add(e.group(2))
+        for name in sorted(need):
+            src, mirror = tpl.parent / name, REPO / ".claude/hooks" / name
+            if not src.exists():
+                r.bad(f"core/claude-hooks/{name} is missing, but .claude/settings.json runs it")
+            elif not mirror.exists():
+                r.bad(f".claude/hooks/{name} is missing, but .claude/settings.json runs it")
+            elif _read(mirror) != _read(src):
+                r.bad(f".claude/hooks/{name} has drifted from core/claude-hooks/{name}")
+            else:
+                r.ok()
+    # Anything else installed alongside them must match too (the helpers).
     for src in sorted(glob.glob(str(REPO / "core/claude-hooks/*"))):
         src_path = Path(src)
-        if src_path.suffix in (".test.sh",) or src_path.name.endswith(".test.sh"):
+        if src_path.name.endswith(".test.sh"):
             continue
-        mirror = installed / src_path.name
+        mirror = REPO / ".claude/hooks" / src_path.name
         if not mirror.exists():
             continue
         if _read(mirror) != _read(src_path):
             r.bad(f".claude/hooks/{src_path.name} has drifted from core/claude-hooks/{src_path.name}")
         else:
             r.ok()
-    own = REPO / ".claude/settings.json"
-    if own.exists():
-        if _read(own) != _read(REPO / "core/claude-hooks/settings.json"):
-            r.bad(".claude/settings.json has drifted from core/claude-hooks/settings.json")
-        else:
-            r.ok()
+    return r
+
+
+# Where each .agents/ tree is copied from. `.agents/` is what agents actually
+# read; core/ and roles/ are the sources a contributor edits. The rule that the
+# two stay identical lived only in a checklist until v1.69.1 -- so a change to
+# a source that missed its .agents/ copy shipped green, which is how the
+# setup-skeleton dispatcher gap reached a release.
+AGENTS_MIRRORS = (
+    (".agents/workflows", "*.md", ("roles/dev/workflows",)),
+    (".agents/rules", "*.md", ("core/rules",)),
+    (".agents/standards", "*.md", ("roles/dev/standards",)),
+    (".agents/skills", "*/SKILL.md", ("core/skills", "roles/dev/skills")),
+)
+
+
+def check_agents_mirror_parity() -> Result:
+    """Every .agents/ file must be byte-identical to its core/ or roles/ source.
+
+    Files with no source are third-party (an external skill pack, a
+    project-specific rule) and are skipped -- but a file that HAS a source and
+    differs from it is drift, and the copy agents execute is the one that wins.
+    """
+    r = Result(".agents/ mirror parity")
+    for subdir, pattern, roots in AGENTS_MIRRORS:
+        for found in sorted(glob.glob(str(REPO / subdir / pattern))):
+            path = Path(found)
+            rel = path.relative_to(REPO / subdir)
+            src = None
+            for root in roots:
+                cand = REPO / root / rel
+                if cand.exists():
+                    src = cand
+                    break
+            if src is None:
+                continue  # third-party: no source to mirror
+            if _read(path) != _read(src):
+                r.bad(
+                    f"{path.relative_to(REPO)} differs from {src.relative_to(REPO)} -- "
+                    f"agents read the .agents/ copy, so the two must be identical"
+                )
+            else:
+                r.ok()
+    if r.passed == 0 and r.failed == 0:
+        r.bad("no .agents/ files matched any mirror pattern -- the layout changed")
     return r
 
 
@@ -916,6 +1019,7 @@ CHECKS = [
     check_changelog_has_version,
     check_no_unreleased_skeleton_changes,
     check_hook_install_coverage,
+    check_agents_mirror_parity,
 ]
 
 
