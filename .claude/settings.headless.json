@@ -1,0 +1,19 @@
+{
+  "env": {
+    "AGENTSKEL_NO_ASK": "1"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above $PWD (BLOCKING - no classifier behind this session; reinstall the hooks: sync-skeleton Step 5o)\" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d (BLOCKING - no classifier behind it)\" >&2; exit 2; }; AGENTSKEL_FAIL_CLOSED=1 exec .claude/hooks/run pre-bash-safety.sh",
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

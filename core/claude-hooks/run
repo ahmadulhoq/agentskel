@@ -67,6 +67,16 @@ esac
 # not-found case; here it is read off our install path, the only thing that
 # distinguishes one copy of this file from another.
 allow() {
+    # AGENTSKEL_FAIL_CLOSED=1 flips this to a deny. The headless config sets it
+    # in the command it execs, because that config stands in for a classifier
+    # that is not there: a `claude -p` run has no session to brick, nobody
+    # reading stderr, and nothing behind it, so allowing on a missing hook
+    # would be the failure it exists to prevent. Set in the command rather
+    # than in settings `env`, whose propagation to hooks is not verified.
+    if [ "${AGENTSKEL_FAIL_CLOSED:-}" = 1 ]; then
+        echo "agentskel: denying because AGENTSKEL_FAIL_CLOSED=1 and the hook could not run" >&2
+        exit 2
+    fi
     case $DIR in
         *.cursor/hooks) printf '{"permission":"allow"}\n' ;;
         *.gemini/hooks) printf '{"decision":"allow"}\n' ;;

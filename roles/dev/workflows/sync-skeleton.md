@@ -220,7 +220,7 @@ Copilot's prompt files at `.github/prompts/*.prompt.md`.
 
 | Tool | Hook scripts | Settings/config |
 |---|---|---|
-| `claude` | `.claude/hooks/` — `run` (the dispatcher; `chmod +x` it — the `*.sh` globs do not match it), `pre-bash-safety.sh`, `pre-commit-check.sh`, `pre-memory-push.sh`, `pre-edit-check.sh`, `stop-verify.sh` | `.claude/settings.json` |
+| `claude` | `.claude/hooks/` — `run` (the dispatcher; `chmod +x` it — the `*.sh` globs do not match it), `pre-bash-safety.sh`, `pre-commit-check.sh`, `pre-memory-push.sh`, `pre-edit-check.sh`, `stop-verify.sh` | `.claude/settings.json`; and **always overwrite** `.claude/settings.headless.json` + `settings.headless.README.md` — unlike the other settings files they carry no project-specific entries, and a project whose CI points at a stale finder command keeps it otherwise |
 | `antigravity` | `.gemini/hooks/` — same 4 (Gemini-format: JSON stdin/stdout, `BeforeTool`/`AfterAgent` events) | `.gemini/settings.json` |
 | `cursor` | `.cursor/hooks/` — same 4 (Cursor-format: `command` at stdin root, JSON `{permission,user_message,agent_message}` on stdout) | **`.cursor/hooks.json`** at workspace root (NOT `.cursor/hooks/`) |
 | `windsurf` | `.windsurf/hooks/` — 4 scripts from `core/windsurf-hooks/` (Windsurf-format: reads `tool_info.command_line` / `tool_info.file_path` from stdin; exit-code based) | `.windsurf/hooks.json` at workspace root; uses `pre_run_command` / `pre_write_code` / `post_cascade_response` |
@@ -861,9 +861,31 @@ The skeleton's own blocklist now stands down **under Claude Code only**. Every o
    - `.claude/settings.json`'s `_note`, if it says destructive variants are blocked by `pre-bash-safety.sh` regardless of the allowlist — replace it with the `_note` from `[SKELETON_PATH]/core/claude-hooks/settings.json`.
    - `.claude/rules/core-behavior.md`'s Autopilot Mode bullet, if it still says "Enforced via expanded `permissions.allow` ... + `pre-bash-safety.sh` hook" — take the current wording from `[SKELETON_PATH]/core/claude-rules/core-behavior.md`. That file is loaded into every session, so a stale copy actively misleads the agent.
 
-6. **Note the gap for headless runs.** Auto mode is the starting mode for *interactive* sessions; it is off by default for `claude -p` and the Agent SDK. Hooks still run there. If this project runs Claude Code headless in CI, re-wire `pre-bash-safety.sh` in that environment's settings — the file stays installed for exactly this.
+6. **Note the gap for headless runs.** Auto mode is the starting mode for *interactive* sessions; it is off by default for `claude -p` and the Agent SDK. Hooks still run there. If this project runs Claude Code headless in CI, **Step 5q installs the re-wire** (`.claude/settings.headless.json`) — do that step too rather than hand-rolling an entry here.
 
 7. **Restart the AI tool** so the changed config is loaded. Until then the old hooks stay active in the running session.
+
+Include the project-file changes in the Step 6 commit; the Skeleton Version bump goes in the Step 5 memory commit.
+
+---
+
+## Step 5q — Migration: → v1.71.0 (re-wire for sessions with no classifier)
+
+**Skip this step if the project is already on skeleton v1.71.0+, or if `claude` is not in Supported Tools.**
+
+v1.70.0 unwired the blocklist under Claude Code because auto mode's classifier covers that ground. It does — but only where it runs. Auto mode is the starting permission mode for **interactive** terminal and VS Code sessions; it is off by default for `claude -p` and the Agent SDK, and PreToolUse hooks still fire there. A headless run on v1.70.0 therefore has neither guard.
+
+1. **Install the re-wire.** Copy `[SKELETON_PATH]/core/claude-hooks/settings.headless.json` → `.claude/settings.headless.json`. It wires `pre-bash-safety.sh` and nothing else, and it is inert unless something loads it, so installing it changes nothing for interactive work.
+
+2. **Ask whether this project runs Claude Code headless** — a CI job, a cron, a script calling `claude -p`, anything on the Agent SDK. If it does, point that run's `--settings` at the file, or merge its `hooks` and `env` into a settings file that **nothing interactive loads**. Not `.claude/settings.json`: a CI job running inside the repo loads that file, but so does every interactive session, and putting the blocklist back in front of the classifier is exactly what v1.70.0 removed.
+
+   **Also set `AGENTSKEL_NO_ASK=1` in the CI environment itself.** The file sets it under `env`, but whether a `--settings` file's `env` reaches the hook subprocess is not verified — the environment variable is the certain path, and without it a merged-branch delete returns an approval prompt that a headless run cannot answer.
+
+3. **Do not load it in interactive sessions.** There the classifier already covers this ground, and the hook on top of it only reproduces the false positives v1.70.0 removed.
+
+4. **Refresh the `_headless` note in `.claude/settings.json`.** A project arriving from v1.70.0 carries wording that tells the reader to hand-roll a `PreToolUse` entry — which v1.71.0 forbids. Step 5p item 5 is skipped for such a project, and Step 4 merges only *new* fields, so nothing else will fix it. Replace the `_headless` value with the one from `[SKELETON_PATH]/core/claude-hooks/settings.json`.
+
+5. **Note what `AGENTSKEL_NO_ASK=1` in that file does.** A merged-remote-branch delete normally returns the tool's own approval prompt rather than a block. In a headless run there is nobody to answer a prompt, so the file turns that ask back into a block — the same reason the other four tools' wrappers set it.
 
 Include the project-file changes in the Step 6 commit; the Skeleton Version bump goes in the Step 5 memory commit.
 
