@@ -7,18 +7,27 @@
 # build themselves, so neither can see a fault in what the CONFIGS carry. That
 # blind spot is why BL-015 survived every green run.
 #
-# Three things are asserted, because fixing only the first is a trap:
-#   1. the hook is FOUND            (exit 2 from a stub, never 127)
-#   2. it runs with cwd = PROJECT ROOT
-#   3. its stdin arrives intact
+# A hook command has three possible outcomes, and each is asserted here in the
+# tool's OWN contract -- exit codes for Claude/Codex/Windsurf, JSON on stdout
+# for Cursor, JSON plus exit code for Gemini:
+#
+#   1. dispatcher found     -> runs, with cwd = PROJECT ROOT, stdin intact
+#   2. dispatcher not found -> says so on stderr, and ALLOWS
+#
+# Case 2 covers both a broken install and a session outside any project, and it
+# allows on purpose: a guard that cannot run must not brick the session, since
+# denying there also denies the `cd` that would get back to the project. That a
+# broken install cannot ship is enforced instead by validate.py check 13.
+#
 # Resolving only the script path leaves the hook reading the wrong repository:
 # stop-verify calls a dirty .memory/ worktree "uncommitted project files" and
 # blocks every stop, and `[ -d .memory ]` is false from any subfolder, so the
 # memory check silently passes. A stub that reports its own $PWD catches that.
 #
 # What this suite does NOT cover: whether setup-skeleton actually installs the
-# dispatcher it points at. It copies `run` in itself, so it cannot see that
-# gap -- scripts/validate.py check 13 (hook install coverage) owns it.
+# dispatcher it points at, and whether the three paths inside one command agree.
+# It copies the dispatcher in itself, so it cannot see either -- those are
+# scripts/validate.py check 13 (hook install coverage).
 #
 # Usage: bash hook-path-resolution.test.sh      (exit 0 = all pass)
 set -uo pipefail
@@ -60,8 +69,29 @@ dispatcher_for() {
     esac
 }
 
-# Hooks whose ABSENCE must not block, so their finder exits 0, not 2.
-soft_hook() { case $1 in stop-verify.sh|pre-edit-check.sh) return 0 ;; *) return 1 ;; esac; }
+# Read one answer in that tool's own contract. Anything outside the contract is
+# BAD, never ALLOW -- for Cursor a bare non-zero exit is a hook ERROR, not a
+# deny, so counting it as a block would hide a fail-open.
+classify() { # dot rc stdout
+    case $1 in
+        .cursor)
+            python3 -I -c '
+import json, sys
+try:
+    d = json.loads(sys.argv[1])
+except Exception:
+    print("BAD"); raise SystemExit
+print({"deny": "DENY", "allow": "ALLOW"}.get(d.get("permission"), "BAD"))' "$3" ;;
+        .gemini)
+            if [ "$2" = 2 ] && [ -z "$3" ]; then echo DENY
+            elif [ "$2" = 0 ] && [ "$3" = '{"decision":"allow"}' ]; then echo ALLOW
+            else echo BAD; fi ;;
+        *)
+            if [ "$2" = 2 ] && [ -z "$3" ]; then echo DENY
+            elif [ "$2" = 0 ] && [ -z "$3" ]; then echo ALLOW
+            else echo BAD; fi ;;
+    esac
+}
 
 # Every hook command in a config. A command contains quotes of its own, so
 # this must be a JSON parse, not a grep.
@@ -82,8 +112,10 @@ print("\n".join(out))
 PY
 }
 
-# The hook name is the dispatcher's argument -- the last word of the command.
-hookname() { echo "${1##* }"; }
+# The hook name is the dispatcher's argument in the `exec` clause. It is NOT
+# the last word of the command -- the command continues past it into the
+# not-found branches.
+hookname() { echo "$1" | sed -n 's/.*exec \.[a-z]*\/hooks\/run \([A-Za-z0-9._-]*\).*/\1/p'; }
 
 PROJ="$TMP/proj"
 mkdir -p "$PROJ/scripts/deeper"
@@ -95,6 +127,10 @@ git -C "$PROJ" worktree add -q "$PROJ/.memory" ai-memory
 # A nested repository: `git rev-parse` resolves to THIS, not to the project,
 # which is why resolution must not depend on git.
 mkdir -p "$PROJ/vendor/dep" && git -C "$PROJ/vendor/dep" init -q
+
+# Case 2 fixture: an agentskel project (it has .agents/) whose dispatcher was
+# never installed. Case 3 fixture: no project marker anywhere above.
+mkdir -p "$TMP/broken/.agents" "$TMP/broken/sub" "$TMP/outside"
 
 echo "== every config, from every folder a session may sit in"
 for cfg in "${CFGS[@]}"; do
@@ -110,6 +146,7 @@ for cfg in "${CFGS[@]}"; do
     while IFS= read -r cmd; do
         [ -n "$cmd" ] || continue
         h=$(hookname "$cmd")
+        [ -n "$h" ] || { bad "$cfg: no exec clause in a command -- cannot tell which hook it runs"; continue; }
         printf '#!/bin/sh\nprintf "%%s" "$PWD"\nexit 2\n' > "$PROJ/$dot/hooks/$h"
         chmod +x "$PROJ/$dot/hooks/$h"
 
@@ -138,6 +175,38 @@ for cfg in "${CFGS[@]}"; do
     done < <(commands "$REPO/$cfg")
 done
 
+echo "== the dispatcher cannot be found: warn and allow, in each contract"
+# A guard that cannot run must not brick the session. Denying here sounds safer
+# and is not: every command from that cwd is denied, including the `cd` that
+# would get back to the project -- reproduced in this session by accident, from
+# nothing more than a scratch directory. So: say so on stderr, and allow.
+#
+# Two shapes must behave identically -- an agentskel project whose dispatcher
+# was never installed (BL-015's own failure mode, which the v1.69.1 first pass
+# shipped for Cursor, Windsurf and Codex), and a folder that is not a project
+# at all. That the first no longer denies is covered instead by validate.py
+# check 13, which refuses to let such an install ship.
+for fixture in "$TMP/broken/sub" "$TMP/outside"; do
+    for cfg in "${CFGS[@]}"; do
+        dot=$(dotdir "$cfg")
+        [ -f "$REPO/$cfg" ] || continue
+        while IFS= read -r cmd; do
+            [ -n "$cmd" ] || continue
+            h=$(hookname "$cmd"); [ -n "$h" ] || continue
+            out=$( cd "$fixture" && sh -c "$cmd" </dev/null 2>/dev/null ); rc=$?
+            err=$( cd "$fixture" && sh -c "$cmd" </dev/null 2>&1 >/dev/null )
+            got=$(classify "$dot" "$rc" "$out")
+            if [ "$got" != ALLOW ]; then
+                bad "$cfg in ${fixture##*/}: $h gave $got, want ALLOW (rc=$rc, out='${out:0:40}')"
+            elif [ -z "$err" ]; then
+                bad "$cfg in ${fixture##*/}: $h allowed SILENTLY -- a hook that did not run must say so"
+            else
+                ok
+            fi
+        done < <(commands "$REPO/$cfg")
+    done
+done
+
 echo "== stdin reaches the hook"
 # Every real hook reads its command as JSON on stdin. `exec` passes it through,
 # but a dispatcher that grew a read/cat, or swapped exec for a pipeline, would
@@ -151,7 +220,7 @@ echo "== stdin reaches the hook"
 printf '#!/bin/sh\ncat\nexit 2\n' > "$PROJ/.claude/hooks/stdin-echo.sh"
 chmod +x "$PROJ/.claude/hooks/stdin-echo.sh"
 BASE=$(commands "$REPO/core/claude-hooks/settings.json" | head -1)
-STDIN_CMD="${BASE% *} stdin-echo.sh"
+STDIN_CMD=${BASE//pre-bash-safety.sh/stdin-echo.sh}
 PAYLOAD='{"tool_input":{"command":"git status"},"cwd":"/x"}'
 for src in "$REPO/core/claude-hooks/run" "$REPO/.claude/hooks/run"; do
     [ -x "$src" ] || { bad "stdin: $src is missing or not executable"; continue; }
@@ -188,30 +257,13 @@ for h in "" "../escape.sh" "sub/dir.sh" ".hidden"; do
     else bad "dispatcher: invalid hook name '$h' exited $rc, expected 2"; fi
 done
 
-echo "== outside any project"
-# A guard that cannot be found must block, not allow -- and must say why. A
-# silent exit 2 reads as an unexplained failure and invites a retry loop.
-mkdir -p "$TMP/outside"
-while IFS= read -r cmd; do
-    [ -n "$cmd" ] || continue
-    h=$(hookname "$cmd")
-    err=$( cd "$TMP/outside" && sh -c "$cmd" </dev/null 2>&1 >/dev/null ); rc=$?
-    want=2; soft_hook "$h" && want=0
-    if [ "$rc" != "$want" ]; then
-        bad "outside a project: $h exited $rc, expected $want"
-    elif [ -z "$err" ]; then
-        bad "outside a project: $h exited $rc with nothing on stderr (a silent block has no cause)"
-    else
-        ok
-    fi
-done < <(commands "$REPO/core/claude-hooks/settings.json")
-
 # A suite that runs zero cases must not report success. If python3 is missing
 # or a config stops parsing, commands() yields nothing, no case runs, and
 # "0 passed, 0 failed" would otherwise exit 0 -- green having tested nothing.
 #   29 unique commands x (6 folders + 1 stale-CLAUDE_PROJECT_DIR) = 203
-#   + 2 dispatchers x 3 stdin + 10 dispatcher branch + 5 outside  = 224
-EXPECTED=224
+#   + 29 broken-install + 29 outside                             =  58
+#   + 2 dispatchers x 3 stdin + 10 dispatcher branch              =  16
+EXPECTED=277
 echo
 echo "$pass passed, $fail failed"
 ran=$((pass+fail))
