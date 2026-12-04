@@ -388,7 +388,9 @@ supported tool.
 The destructive-command hook has **one rule engine** in every tool:
 `[SKELETON_PATH]/core/claude-hooks/pre-bash-safety.sh` plus its two helpers,
 `pre-bash-heredocs.py` and `pre-bash-commands.py`, which must sit in the same
-folder. Claude Code runs the engine directly as `.claude/hooks/pre-bash-safety.sh`.
+folder. Claude Code reaches the engine through the dispatcher, as
+`.claude/hooks/run pre-bash-safety.sh` (v1.69.1); the file is still installed at
+`.claude/hooks/pre-bash-safety.sh`.
 Every other tool installs it as `pre-bash-safety-engine.sh` next to that tool's
 thin wrapper (`core/<tool>-hooks/pre-bash-safety.sh`), which converts the tool's
 hook JSON and blocks, instead of asking, for a merged remote-branch delete.
@@ -434,7 +436,7 @@ mkdir -p .cursor/hooks
 3. Copy `[SKELETON_PATH]/core/cursor-hooks/pre-edit-check.sh` → `.cursor/hooks/pre-edit-check.sh`
 4. Copy `[SKELETON_PATH]/core/cursor-hooks/stop-verify.sh` → `.cursor/hooks/stop-verify.sh`
 5. Copy `[SKELETON_PATH]/core/cursor-hooks/pre-bash-safety.sh` → `.cursor/hooks/pre-bash-safety.sh` (the wrapper), `[SKELETON_PATH]/core/claude-hooks/pre-bash-safety.sh` → `.cursor/hooks/pre-bash-safety-engine.sh` (the rules), and `[SKELETON_PATH]/core/claude-hooks/pre-bash-heredocs.py`, `pre-bash-commands.py` → `.cursor/hooks/`
-6. Copy `[SKELETON_PATH]/core/claude-hooks/run` → `.cursor/hooks/run` (the hook dispatcher — every entry in the config invokes it, so without it the finder walks to `/` and every command and every edit is blocked, with `stop-verify` silently dead)
+6. Copy `[SKELETON_PATH]/core/claude-hooks/run` → `.cursor/hooks/run` (the hook dispatcher — every entry in the config invokes it, so without it **no hook runs at all**: each entry warns on stderr and allows, which in practice means the tool is installed and unguarded)
 7. `chmod +x .cursor/hooks/*.sh .cursor/hooks/run` (the `*.sh` glob does NOT match `run` — it has no extension, and the finder's `-x` test makes a non-executable dispatcher identical to a missing one)
 8. Copy `[SKELETON_PATH]/core/cursor-hooks/hooks.json` → `.cursor/hooks.json` (workspace root — NOT `.cursor/hooks/`; pre-v1.62.0 path was wrong and Cursor silently ignored it)
 
@@ -450,7 +452,7 @@ mkdir -p .windsurf/hooks
    - `pre-edit-check.sh` → `.windsurf/hooks/pre-edit-check.sh`
    - `stop-verify.sh` → `.windsurf/hooks/stop-verify.sh`
    - and `[SKELETON_PATH]/core/claude-hooks/check-skill-descriptions.py` → `.windsurf/hooks/`
-   - and `[SKELETON_PATH]/core/claude-hooks/run` → `.windsurf/hooks/run` (the hook dispatcher — every entry in the config invokes it, so without it the finder walks to `/` and every command and every edit is blocked, with `stop-verify` silently dead)
+   - and `[SKELETON_PATH]/core/claude-hooks/run` → `.windsurf/hooks/run` (the hook dispatcher — every entry in the config invokes it, so without it **no hook runs at all**: each entry warns on stderr and allows, which in practice means the tool is installed and unguarded)
    - copy `[SKELETON_PATH]/core/windsurf-hooks/pre-bash-safety.sh` → `.windsurf/hooks/pre-bash-safety.sh` (the wrapper), `[SKELETON_PATH]/core/claude-hooks/pre-bash-safety.sh` → `.windsurf/hooks/pre-bash-safety-engine.sh` (the rules), and `[SKELETON_PATH]/core/claude-hooks/pre-bash-heredocs.py`, `pre-bash-commands.py` → `.windsurf/hooks/`
 2. `chmod +x .windsurf/hooks/*.sh .windsurf/hooks/run` (the `*.sh` glob does NOT match `run` — it has no extension, and the finder's `-x` test makes a non-executable dispatcher identical to a missing one)
 3. Copy `[SKELETON_PATH]/core/windsurf-hooks/hooks.json` → `.windsurf/hooks.json`
@@ -472,7 +474,7 @@ mkdir -p .codex/hooks
    - `pre-memory-push.sh` → `.codex/hooks/pre-memory-push.sh`
    - `stop-verify.sh` → `.codex/hooks/stop-verify.sh`
    - `check-skill-descriptions.py` → `.codex/hooks/check-skill-descriptions.py`
-   - `run` → `.codex/hooks/run` (the hook dispatcher — every entry in the config invokes it, so without it the finder walks to `/` and every command and every edit is blocked, with `stop-verify` silently dead)
+   - `run` → `.codex/hooks/run` (the hook dispatcher — every entry in the config invokes it, so without it **no hook runs at all**: each entry warns on stderr and allows, which in practice means the tool is installed and unguarded)
    - copy `[SKELETON_PATH]/core/codex-hooks/pre-bash-safety.sh` → `.codex/hooks/pre-bash-safety.sh` (the wrapper), `[SKELETON_PATH]/core/claude-hooks/pre-bash-safety.sh` → `.codex/hooks/pre-bash-safety-engine.sh` (the rules), and `[SKELETON_PATH]/core/claude-hooks/pre-bash-heredocs.py`, `pre-bash-commands.py` → `.codex/hooks/`
 2. `chmod +x .codex/hooks/*.sh .codex/hooks/run` (the `*.sh` glob does NOT match `run` — it has no extension, and the finder's `-x` test makes a non-executable dispatcher identical to a missing one)
 3. Copy `[SKELETON_PATH]/core/codex-hooks/hooks.json` → `.codex/hooks.json`
@@ -493,10 +495,10 @@ Then confirm **this** install actually resolves, which the suite above cannot do
 ```bash
 for t in claude gemini cursor windsurf codex; do
   [ -d ".$t/hooks" ] || continue
-  [ -x ".$t/hooks/run" ] && echo "  ok   .$t/hooks/run" || echo "  MISSING .$t/hooks/run — hooks will block everything"
+  [ -x ".$t/hooks/run" ] && echo "  ok   .$t/hooks/run" || echo "  MISSING .$t/hooks/run — NO HOOK WILL RUN for $t"
 done
 ```
-Every folder that exists must report `ok`. A `MISSING` line means the dispatcher copy above was skipped: every hook entry in that tool's config will walk to `/` and block.
+Every folder that exists must report `ok`. A `MISSING` line means the dispatcher copy above was skipped, and the failure is **quiet**: every hook entry in that tool's config walks to `/`, prints a line to stderr and allows the command. Nothing is blocked, nothing is checked — which is the fail-open BL-015 was about, so do not read "commands are working" as "the install is fine".
 
 ---
 

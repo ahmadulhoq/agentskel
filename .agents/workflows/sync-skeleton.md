@@ -220,14 +220,14 @@ Copilot's prompt files at `.github/prompts/*.prompt.md`.
 
 | Tool | Hook scripts | Settings/config |
 |---|---|---|
-| `claude` | `.claude/hooks/` — `pre-bash-safety.sh`, `pre-commit-check.sh`, `pre-memory-push.sh`, `pre-edit-check.sh`, `stop-verify.sh` | `.claude/settings.json` |
+| `claude` | `.claude/hooks/` — `run` (the dispatcher; `chmod +x` it — the `*.sh` globs do not match it), `pre-bash-safety.sh`, `pre-commit-check.sh`, `pre-memory-push.sh`, `pre-edit-check.sh`, `stop-verify.sh` | `.claude/settings.json` |
 | `antigravity` | `.gemini/hooks/` — same 4 (Gemini-format: JSON stdin/stdout, `BeforeTool`/`AfterAgent` events) | `.gemini/settings.json` |
 | `cursor` | `.cursor/hooks/` — same 4 (Cursor-format: `command` at stdin root, JSON `{permission,user_message,agent_message}` on stdout) | **`.cursor/hooks.json`** at workspace root (NOT `.cursor/hooks/`) |
 | `windsurf` | `.windsurf/hooks/` — 4 scripts from `core/windsurf-hooks/` (Windsurf-format: reads `tool_info.command_line` / `tool_info.file_path` from stdin; exit-code based) | `.windsurf/hooks.json` at workspace root; uses `pre_run_command` / `pre_write_code` / `post_cascade_response` |
 | `copilot` | none — Copilot has no hooks concept | none |
 | `codex` | `.codex/hooks/` — same 3 | `.codex/hooks.json` |
 
-Every tool's hook directory except Copilot's also gets the destructive-command hook (v1.69.0): for `claude`, `pre-bash-safety.sh` + `pre-bash-heredocs.py` + `pre-bash-commands.py` from `core/claude-hooks/`; for every other tool, that tool's wrapper `core/<tool>-hooks/pre-bash-safety.sh` plus `core/claude-hooks/pre-bash-safety.sh` installed as `pre-bash-safety-engine.sh` and the same two helpers. See Step 5n.
+Every tool's hook directory except Copilot's also gets `core/claude-hooks/run` — the dispatcher every config entry invokes (v1.69.1) — which must be copied **and `chmod +x`'d by name** on every refresh, since a dispatcher that is stale, missing or non-executable makes every hook in that tool silently not run. It also gets the destructive-command hook (v1.69.0): for `claude`, `pre-bash-safety.sh` + `pre-bash-heredocs.py` + `pre-bash-commands.py` from `core/claude-hooks/`; for every other tool, that tool's wrapper `core/<tool>-hooks/pre-bash-safety.sh` plus `core/claude-hooks/pre-bash-safety.sh` installed as `pre-bash-safety-engine.sh` and the same two helpers. See Step 5n.
 
 Every tool's hook directory except Copilot's also gets `check-skill-descriptions.py`, copied from `core/claude-hooks/` (one source for all tools, since v1.68.0).
 
@@ -595,7 +595,7 @@ For any project whose recorded skeleton version is between v1.66.0 and v1.66.0 (
    ```
    It must run BEFORE the existing `pre-commit-check.sh` and `pre-memory-push.sh` hooks so destructive patterns are blocked regardless of which subsequent hook would run.
 
-   **The dispatcher must exist before this rewrite lands.** The command above runs `.<tool>/hooks/run`; until Step 5o item 1 has copied it, every entry you write here walks to `/` and blocks. If this sync goes to v1.69.1 or later, do Step 5o item 1 first, then come back — a sync interrupted between the two leaves a project where no command and no edit is allowed.
+   **The dispatcher must exist before this rewrite lands.** The command above runs `.<tool>/hooks/run`; until Step 5o item 1 has copied it, every entry you write here walks to `/`, warns on stderr and allows. If this sync goes to v1.69.1 or later, do Step 5o item 1 first, then come back — a sync interrupted between the two leaves a project whose hooks are all wired and none of them run, which looks exactly like a working install.
 
 4. **Cross-tool coverage.** Do NOT copy the Claude script into another tool's folder: it reads Claude's JSON (`tool_input.command`), so under Cursor or Windsurf it sees an empty command and allows everything (corrected in v1.69.0; pre-v1.69.0 this step said to copy it). The other tools get the safety hook through their own wrappers in **Step 5n**. Copilot has no hooks; enforcement there is behavioral only.
 
@@ -735,7 +735,7 @@ v1.69.0 replaces `pre-bash-safety.sh` with the version MCU-Watchlist developed o
 
    Outside Claude Code, a merged remote-branch delete is **blocked** rather than asked: only Claude Code has a verified approval prompt that the agent cannot answer itself. Tell the user they run those deletes by hand.
 
-   **The dispatcher must exist before this rewrite lands.** The command above runs `.<tool>/hooks/run`; until Step 5o item 1 has copied it, every entry you write here walks to `/` and blocks. If this sync goes to v1.69.1 or later, do Step 5o item 1 first, then come back — a sync interrupted between the two leaves a project where no command and no edit is allowed.
+   **The dispatcher must exist before this rewrite lands.** The command above runs `.<tool>/hooks/run`; until Step 5o item 1 has copied it, every entry you write here walks to `/`, warns on stderr and allows. If this sync goes to v1.69.1 or later, do Step 5o item 1 first, then come back — a sync interrupted between the two leaves a project whose hooks are all wired and none of them run, which looks exactly like a working install.
 
 3. **Projects carrying MCU-Watchlist's local version** (`.claude/hooks/pre-bash-heredocs.py` already present, a `.claude/rules/repo-rules.md` rule saying not to overwrite the hook on sync). The skeleton's copy contains MCU-Watchlist's hook as of PR #179 (main 6aed1746: #164, #165, #167, #179), merged with agentskel's own v1.69.0 rules (gh, find / fd, any-case names, stored aliases, nested deletes) and a linear rm floor (MCU's `NEUTRAL_AWK` pass kept the hook past Claude Code's 600 s timeout on 160,000 hyphens). Its suite holds every MCU-Watchlist case. Overwrite all three files as in item 1. Then remove the "never overwrite on sync" carve-out from `repo-rules.md`, and the matching Intentional Deviations row in `.memory/CONFIG.md`. Run the project's own `.claude/hooks/tests/pre-bash-safety.test.sh` once against the overwritten hook. Expect failures only of these kinds, each an agentskel owner decision (2026-11-17), and nothing else:
    - `git checkout --theirs -- src/a.ts`, `git checkout --ours a.ts b.ts`, `git checkout --ours -- src/a.ts`: blocked (they overwrite the file);
