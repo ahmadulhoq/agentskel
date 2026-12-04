@@ -232,8 +232,14 @@ echo "== stdin reaches the hook"
 # go unseen.
 printf '#!/bin/sh\ncat\nexit 2\n' > "$PROJ/.claude/hooks/stdin-echo.sh"
 chmod +x "$PROJ/.claude/hooks/stdin-echo.sh"
+# Derive the hook name rather than naming one: which entry comes first is a
+# property of the config, not something this suite gets to assume. (It assumed
+# pre-bash-safety.sh, and silently tested the wrong thing the moment Claude
+# Code's config stopped wiring that hook.)
 BASE=$(commands "$REPO/core/claude-hooks/settings.json" | head -1)
-STDIN_CMD=${BASE//pre-bash-safety.sh/stdin-echo.sh}
+BASE_HOOK=$(hookname "$BASE")
+[ -n "$BASE_HOOK" ] || bad "stdin: cannot tell which hook the first Claude entry runs"
+STDIN_CMD=${BASE//$BASE_HOOK/stdin-echo.sh}
 PAYLOAD='{"tool_input":{"command":"git status"},"cwd":"/x"}'
 for src in "$REPO/core/claude-hooks/run" "$REPO/.claude/hooks/run"; do
     [ -x "$src" ] || { bad "stdin: $src is missing or not executable"; continue; }
@@ -287,10 +293,13 @@ done
 # A suite that runs zero cases must not report success. If python3 is missing
 # or a config stops parsing, commands() yields nothing, no case runs, and
 # "0 passed, 0 failed" would otherwise exit 0 -- green having tested nothing.
-#   29 unique commands x (6 folders + 1 stale-CLAUDE_PROJECT_DIR) = 203
-#   + 29 broken-install + 29 outside                             =  58
+#   27 unique commands x (6 folders + 1 stale-CLAUDE_PROJECT_DIR) = 189
+#   + 27 broken-install + 27 outside                             =  54
 #   + 2 dispatchers x 3 stdin + 12 dispatcher branch              =  18
-EXPECTED=279
+# (27, not 29: v1.70.0 stopped wiring pre-bash-safety under Claude Code, which
+# has its own classifier. The two entries went from .claude/settings.json and
+# core/claude-hooks/settings.json; the other four tools are unchanged.)
+EXPECTED=261
 echo
 echo "$pass passed, $fail failed"
 ran=$((pass+fail))

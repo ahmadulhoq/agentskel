@@ -88,11 +88,21 @@ The template ships pre-approvals for read-only ops (already in v1.66.0) plus saf
 - Git: `git add`, `git commit`, `git push`, `git pull`, `git fetch`, `git checkout`, `git merge`, `git stash`, `git worktree`
 - GitHub CLI: `gh pr *`, `gh issue *`, and read-only `gh api` (`--method GET` / `-X GET`). `gh api *` wholesale was narrowed in v1.67.1: it can delete the repository.
 
-**Layer 2 — `pre-bash-safety.sh` hook (every tool with hooks, since v1.69.0):**
+**Layer 2 — `pre-bash-safety.sh` hook (every tool with hooks EXCEPT Claude Code, since v1.70.0):**
 
-Blocks destructive patterns with exit code 2 + a stderr message, **regardless of what the allowlist accepts**. The allowlist uses glob matchers (`Bash(git push *)` would match `git push --force`), so the safety hook enforces the block explicitly.
+Blocks destructive patterns with exit code 2 + a stderr message, **regardless of what the allowlist accepts**. A broad glob matcher admits more than it looks like it does, so the safety hook enforces the block explicitly.
 
-One rule engine serves every tool: `core/claude-hooks/pre-bash-safety.sh` with its helpers `pre-bash-heredocs.py` and `pre-bash-commands.py`. Claude Code runs it directly. Gemini CLI, Cursor, Windsurf and Codex run it through a thin wrapper of their own (`core/<tool>-hooks/pre-bash-safety.sh`) that converts their hook JSON. Copilot has no hooks. The v1.69.0 engine was developed in MCU-Watchlist over five rounds of independent adversarial review and upstreamed with its 387-case suite. It then took in MCU-Watchlist's PR #167 (every git rule decided per command, six review rounds) and PR #179 (the rm floor reads each `rm`'s own arguments; flags written in a variable or an `echo` in the same command count), merged with agentskel's own v1.69.0 rules. The suite has about 1,350 cases.
+> **Claude Code no longer wires this hook (v1.70.0).** Auto mode's classifier
+> reviews each tool call and already covers this ground, including intent —
+> which a pattern cannot judge. The allow rules were narrowed in the same
+> release, because an allow rule resolves *before* the classifier: a broad one
+> kept the dangerous forms away from the guard that would have caught them. The
+> engine is still installed under `.claude/hooks/`, so re-enabling it is one
+> entry under `PreToolUse` → `Bash`. Everything below applies to Gemini CLI,
+> Cursor, Windsurf and Codex, which have no classifier. See
+> `AUTOPILOT-DESIGN-REVIEW.md` for how that decision was reached.
+
+One rule engine serves every tool that wires it: `core/claude-hooks/pre-bash-safety.sh` with its helpers `pre-bash-heredocs.py` and `pre-bash-commands.py`. Gemini CLI, Cursor, Windsurf and Codex run it through a thin wrapper of their own (`core/<tool>-hooks/pre-bash-safety.sh`) that converts their hook JSON. Copilot has no hooks. The v1.69.0 engine was developed in MCU-Watchlist over five rounds of independent adversarial review and upstreamed with its 387-case suite. It then took in MCU-Watchlist's PR #167 (every git rule decided per command, six review rounds) and PR #179 (the rm floor reads each `rm`'s own arguments; flags written in a variable or an `echo` in the same command count), merged with agentskel's own v1.69.0 rules. The suite has about 1,350 cases.
 
 Blocked operations. Each applies in every position: after `&&` or `;`, inside `bash -c`, `eval`, `ssh`, `$( )` or backticks, behind a path-qualified binary (`/usr/bin/git`), and behind any global options before the subcommand (`git --no-pager …`, `git -C <path> …`). Long options count by any unambiguous prefix, as git accepts them (`git reset --h`). The command name is matched the way the shell and file system will find it: any case (`GIT`, because macOS file systems are case-insensitive), as a glob (`/usr/bin/gi?`), as zsh `=git`, as git's dashed builtin (`git-reset`), and with an always-empty expansion glued on (`${x}git`, `--ha$()rd`).
 - `git push --force` / `-f` (in any cluster, e.g. `-uf`) / `--force-with-lease`; a `+refspec` push (`git push origin +main`); `--mirror` and `--prune`, which delete remote branches
@@ -216,9 +226,9 @@ Claude Code shipped its own **Auto Mode** starting in v2.1.183 (June 19, 2026), 
 
 **How they compose:**
 
-- Claude Code Auto Mode fires **first** (before the PreToolUse hook chain) — if it blocks or prompts, our hook never runs.
-- If Claude Code Auto Mode allows the command, our `pre-bash-safety.sh` hook then runs and can still block on our specific patterns.
-- Net effect: **strictest of the two wins.** A command must pass BOTH to execute in Autopilot.
+- **Permission rules resolve first — before the classifier.** Auto mode sets aside only allow rules broad enough to grant arbitrary code execution (`Bash(*)`, `Bash(python*)`); "narrow rules like `Bash(npm test)` stay in effect". So an allow rule is not a hint to the classifier, it is an answer instead of one. That is why v1.70.0 narrowed the broad patterns: `Bash(git push *)` was resolving a force push before the classifier could see it.
+- **Under Claude Code (v1.70.0+) there is no second layer.** `pre-bash-safety.sh` is not wired, so a command either matches a narrow allow rule and runs, or goes to the classifier. The trade-off is deliberate: the classifier *asks* where the hook *refused*, so a human can approve what the hook would not.
+- **Under the other tools the hook is the only layer**, since they have no classifier. A project on several tools runs with Claude Code deferring and the rest enforcing. That is intended, not drift.
 
 **When to disable one:**
 

@@ -1,6 +1,6 @@
 # agentskel — Architecture Decision Record (ADR)
 
-> Corresponds to: agentskel v1.69.1
+> Corresponds to: agentskel v1.70.0
 
 ---
 
