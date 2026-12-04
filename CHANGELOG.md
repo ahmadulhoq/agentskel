@@ -1,5 +1,75 @@
 # agentskel Changelog
 
+## v1.70.0 — 2026-12-04
+
+### Claude Code defers to auto mode; the blocklist stays for the tools without one
+
+Autopilot Mode was asked for so that trivial commands would stop prompting.
+That job is done by `permissions.allow` — harness config, no hook. The safety
+hook beside it existed because those allow rules were written broadly, so a
+blocklist had to subtract the dangerous subset back out. Six months and five
+releases went into perfecting that subtraction.
+
+Claude Code now ships **auto mode**: a classifier reviews each tool call, and
+from v2.1.283 it is the built-in starting permission mode for interactive
+terminal and VS Code sessions on every plan and provider. It already blocks
+force push, irreversible destruction of pre-existing files, piping a download
+into a shell, and production deploys — and it judges *intent*, which a regex
+cannot. During this release's own development it blocked an attempt to route a
+destructive git command through a Python subprocess ("Undermining Oversight");
+the same day the blocklist blocked the two letters inside the word "confirmed".
+
+**The allow rules were in its way.** Actions matching an allow rule resolve
+immediately; auto mode drops only rules broad enough to grant arbitrary code
+execution, and "narrow rules like `Bash(npm test)` stay in effect".
+`Bash(git push *)` is not an arbitrary-execution rule, so it resolved first and
+the classifier never saw the force push it would have blocked. The broad
+allowlist was not merely redundant — it was disabling the better guard, and the
+hook was patching the hole the config opened.
+
+**What changed, Claude Code only:**
+
+- `pre-bash-safety.sh` is no longer wired in `core/claude-hooks/settings.json`
+  (or agentskel's own `.claude/settings.json`). The file and its helpers stay
+  on disk; re-enabling is one config entry.
+- The eight broad allow patterns are replaced by narrow ones. `git merge`,
+  `git commit`, `gh pr view|list|checks|diff` and the read-only commands still
+  resolve immediately. The forms that also matched something destructive —
+  `git checkout *`, `git push *`, `git branch*`, `git stash*`,
+  `git worktree*`, `gh pr *`, `gh issue *`, `find *` — now reach the
+  classifier. So do `git fetch*`, `git pull*` and `git remote*`: a refspec like
+  `+main:main` force-updates a local ref, and `git remote remove` needs no more
+  trust than the rest. `git remote -v` and `git remote get-url` stay.
+
+  **Reaching the classifier is not the same as prompting.** It approves
+  ordinary work silently: across this release's development `python3`, `cp`,
+  `chmod`, `mktemp`, `bash` and `gh run watch` matched no allow rule and never
+  prompted once. An allow rule is worth adding only where a *pause* would be
+  unacceptable, not merely unwelcome — and every rule added is one the
+  classifier will never see.
+
+**What did not change.** Gemini, Cursor, Windsurf and Codex have no classifier,
+so their wrappers and the shared engine are untouched: `core/gemini-hooks/`,
+`core/cursor-hooks/`, `core/windsurf-hooks/` and `core/codex-hooks/` keep the
+blocklist exactly as shipped in v1.69.1. The other four Claude hooks also stay —
+`pre-commit-check` (on `git commit`), `pre-memory-push`, `pre-edit-check` and
+`stop-verify` are narrow, fire rarely, and caused none of the friction.
+
+**Known gap: sessions without a classifier.** Auto mode is the starting mode for *interactive* terminal and VS Code sessions. It is off by default for `claude -p` and the Agent SDK, and a session started in another permission mode does not get it either. PreToolUse hooks still run in all of those — so a headless or scripted Claude run now has neither the classifier nor the blocklist, where v1.69.1 had the blocklist. If you run Claude Code headless in CI, re-wire `pre-bash-safety.sh` there: the file is still installed, and one entry under `PreToolUse` -> `Bash` restores it.
+
+**Accepted trade-off.** Under Claude Code the hard refusals are gone: the
+classifier *asks* where agentskel *refused*, and its approval is the user's to
+give. That is the point — a refusal the user cannot override is only correct
+while the thing doing the refusing is right, and over one session this one was
+wrong eight times out of nine.
+
+**Verification:** path resolution 261/261 (27 wired commands, down from 29) ·
+rules 1,413/1,413 and wrappers 81/81, both unchanged because the engine is
+untouched · pre-commit 169/169 · validator suite 13/13 · `validate.py` across
+14 checks.
+
+affected: setup-skeleton, sync-skeleton
+
 ## v1.69.1 — 2026-12-02
 
 ### BL-015: hooks were skipped whenever the session was not in the repo root

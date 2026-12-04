@@ -945,6 +945,14 @@ def check_hook_install_coverage() -> Result:
         # Absence is the drift that matters -- it is literally the bug being
         # fixed -- so every file this repo's own config names must BE there.
         need.add("run")
+        # Installed even though nothing wires them. v1.70.0 unwired
+        # pre-bash-safety.sh under Claude Code while promising, in five places,
+        # that the file stays installed so re-enabling is one entry -- and
+        # headless sessions, which get no classifier, depend on exactly that.
+        # Dropping it from the config dropped it from `need`, and the drift
+        # loop below skips absent files, so it could have vanished silently.
+        unwired = {"pre-bash-safety.sh", "pre-bash-commands.py", "pre-bash-heredocs.py"}
+        need.update(unwired)
         for cmd in _hook_commands(own):
             e = HOOK_EXEC_RE.search(cmd)
             if e:
@@ -954,7 +962,10 @@ def check_hook_install_coverage() -> Result:
             if not src.exists():
                 r.bad(f"core/claude-hooks/{name} is missing, but .claude/settings.json runs it")
             elif not mirror.exists():
-                r.bad(f".claude/hooks/{name} is missing, but .claude/settings.json runs it")
+                why = ("nothing wires it, but it must stay installed: re-enabling is one entry, "
+                       "and a headless session gets no classifier to defer to"
+                       if name in unwired else ".claude/settings.json runs it")
+                r.bad(f".claude/hooks/{name} is missing - {why}")
             elif _read(mirror) != _read(src):
                 r.bad(f".claude/hooks/{name} has drifted from core/claude-hooks/{name}")
             else:

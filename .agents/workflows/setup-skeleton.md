@@ -388,8 +388,8 @@ supported tool.
 The destructive-command hook has **one rule engine** in every tool:
 `[SKELETON_PATH]/core/claude-hooks/pre-bash-safety.sh` plus its two helpers,
 `pre-bash-heredocs.py` and `pre-bash-commands.py`, which must sit in the same
-folder. Claude Code reaches the engine through the dispatcher, as
-`.claude/hooks/run pre-bash-safety.sh` (v1.69.1); the file is still installed at
+folder. From v1.70.0 Claude Code does NOT wire this hook at all — auto mode's classifier
+covers it — so the paragraph below applies to the other tools. The file is still installed at
 `.claude/hooks/pre-bash-safety.sh`.
 Every other tool installs it as `pre-bash-safety-engine.sh` next to that tool's
 thin wrapper (`core/<tool>-hooks/pre-bash-safety.sh`), which converts the tool's
@@ -407,10 +407,10 @@ mkdir -p .claude/hooks
 2. Copy `[SKELETON_PATH]/core/claude-hooks/pre-memory-push.sh` → `.claude/hooks/pre-memory-push.sh`
 3. Copy `[SKELETON_PATH]/core/claude-hooks/pre-edit-check.sh` → `.claude/hooks/pre-edit-check.sh`
 4. Copy `[SKELETON_PATH]/core/claude-hooks/stop-verify.sh` → `.claude/hooks/stop-verify.sh`
-5. Copy `[SKELETON_PATH]/core/claude-hooks/run` (the hook dispatcher — every config entry invokes this, and without it no hook is found), `pre-bash-safety.sh`, `pre-bash-heredocs.py` and `pre-bash-commands.py` → `.claude/hooks/`, and `chmod +x` the dispatcher (the settings template wires the hook as the first Bash hook; without its helpers it blocks every `rm` and `git branch` delete; pre-v1.68.0 setup never copied it, so fresh installs pointed at a missing script)
+5. Copy `[SKELETON_PATH]/core/claude-hooks/run` (the hook dispatcher — every config entry invokes this, and without it no hook is found), `pre-bash-safety.sh`, `pre-bash-heredocs.py` and `pre-bash-commands.py` → `.claude/hooks/`, and `chmod +x` the dispatcher. **From v1.70.0 the Claude settings template does NOT wire `pre-bash-safety.sh`** — Claude Code's auto mode reviews each tool call with a classifier, so the skeleton's blocklist stands down there. The files are still installed so a project can re-enable it with one entry under `PreToolUse` → `Bash`, and so `sync-skeleton` keeps them current. Every other tool still wires it; those have no classifier.
 6. `chmod +x .claude/hooks/*.sh .claude/hooks/run` (the `*.sh` glob does NOT match `run`)
 7. If `.claude/settings.json` does not exist, copy `[SKELETON_PATH]/core/claude-hooks/settings.json` → `.claude/settings.json`
-8. If `.claude/settings.json` already exists, merge the `hooks` section from the template.
+8. If `.claude/settings.json` already exists: merge the `hooks` section from the template, **and reconcile `permissions.allow` by hand.** A merge cannot remove, so a project installed before v1.70.0 keeps both its broad allow rules and its wired `pre-bash-safety.sh` entry — ending up on the v1.70.0 skeleton with none of its actual change. Remove any `PreToolUse` → `Bash` entry running `pre-bash-safety.sh`, and replace the broad patterns (`Bash(git push *)`, `Bash(git checkout *)`, `Bash(git branch*)`, `Bash(git stash*)`, `Bash(git worktree*)`, `Bash(git fetch*)`, `Bash(git pull*)`, `Bash(git remote*)`, `Bash(gh pr *)`, `Bash(gh issue *)`, `Bash(find *)`) with the narrow ones from the template. Keep any project-specific entries.
 
 **Gemini CLI / Antigravity** (if `antigravity` in Supported Tools):
 ```bash
@@ -487,7 +487,7 @@ Hook scripts are tool-specific because each tool has its own I/O contract. The s
 
 Verify the hooks before finishing (expect `0 failed` from each; these hooks fail open or closed silently, so a visual diff is not enough):
 - Commit hook, all four variants: `bash [SKELETON_PATH]/core/claude-hooks/pre-commit-check.test.sh`
-- Safety rules, against the **installed** Claude hook: `bash [SKELETON_PATH]/core/claude-hooks/pre-bash-safety.test.sh .claude/hooks/pre-bash-safety.sh`
+- Safety rules, against the installed engine: `bash [SKELETON_PATH]/core/claude-hooks/pre-bash-safety.test.sh .claude/hooks/pre-bash-safety.sh` — **this verifies the file, not the install.** From v1.70.0 Claude Code does not wire it (auto mode's classifier covers that ground), so a pass here says the engine is intact for the tools that do wire it, and for this project if it ever re-enables it.
 - Safety wrappers for the other tools: `bash [SKELETON_PATH]/core/claude-hooks/pre-bash-safety-tools.test.sh`
 - Every config finds its hook and runs it at the project root: `bash [SKELETON_PATH]/core/claude-hooks/hook-path-resolution.test.sh` (this runs against the skeleton's own templates, not this install — see the installed-config check below)
 

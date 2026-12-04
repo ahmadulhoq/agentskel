@@ -1,16 +1,15 @@
 {
   "permissions": {
-    "_note": "Read-only patterns and safe project-scoped write/git ops. Destructive variants (--force, --hard, rm -rf, branch -D, checkout -- <file>, checkout -f, stash drop/clear, push --delete / :branch, find -delete, gh api with a writing method) are matched by these globs but BLOCKED by pre-bash-safety.sh regardless of this allowlist. `gh api` is deliberately NOT allowed wholesale: it is a general-purpose authenticated GitHub client and `gh api -X DELETE /repos/:owner/:repo` deletes the repository. See docs/AUTONOMY-MODES.md.",
+    "_note": "Narrow, deliberately. A glob admits more than it looks like it does, and an allow rule resolves BEFORE Claude Code's auto-mode classifier -- so a broad rule does not merely over-permit, it hides the command from the guard that would have caught it. Anything not listed here reaches the classifier. From v1.70.0 pre-bash-safety.sh is NOT wired under Claude Code (the other tools still wire it), so nothing else is backstopping this list: do not widen a rule on the assumption that a hook will catch the dangerous form.",
     "allow": [
-      "Bash(ls *)",
       "Bash(ls)",
+      "Bash(ls *)",
       "Bash(cat *)",
       "Bash(head *)",
       "Bash(tail *)",
       "Bash(wc *)",
       "Bash(grep *)",
       "Bash(rg *)",
-      "Bash(find *)",
       "Bash(file *)",
       "Bash(stat *)",
       "Bash(diff *)",
@@ -21,37 +20,39 @@
       "Bash(git status*)",
       "Bash(git diff*)",
       "Bash(git show*)",
-      "Bash(git branch*)",
-      "Bash(git remote*)",
       "Bash(git ls-files*)",
       "Bash(git rev-parse*)",
+      "Bash(git remote -v)",
+      "Bash(git remote get-url*)",
       "Bash(git config --get *)",
+      "Bash(git branch)",
+      "Bash(git branch --list*)",
+      "Bash(git branch --show-current*)",
+      "Bash(git stash list*)",
+      "Bash(git worktree list*)",
       "Bash(git add *)",
       "Bash(git commit *)",
-      "Bash(git push *)",
-      "Bash(git pull*)",
-      "Bash(git fetch*)",
-      "Bash(git checkout *)",
       "Bash(git merge *)",
-      "Bash(git stash*)",
-      "Bash(git worktree*)",
-      "Bash(gh pr *)",
-      "Bash(gh issue *)",
+      "Bash(gh pr view*)",
+      "Bash(gh pr list*)",
+      "Bash(gh pr checks*)",
+      "Bash(gh pr diff*)",
+      "Bash(gh pr create*)",
+      "Bash(gh pr comment*)",
+      "Bash(gh issue view*)",
+      "Bash(gh issue list*)",
       "Bash(gh api --method GET *)",
       "Bash(gh api -X GET *)",
       "Edit(**)",
       "Write(**)"
-    ]
+    ],
+    "_headless": "Auto mode's classifier covers what this list does not pre-approve -- but it is the starting mode for INTERACTIVE terminal and VS Code sessions only. It is off by default for `claude -p` and the Agent SDK, where PreToolUse hooks still run. If you run Claude Code headless, re-wire the blocklist in that environment by adding to hooks.PreToolUse (matcher Bash): the finder command from any other tool's config with .claude as the folder and pre-bash-safety.sh as the hook. The file is installed for exactly this."
   },
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "Bash",
         "hooks": [
-          {
-            "type": "command",
-            "command": "d=$PWD; while [ ! -x \"$d/.claude/hooks/run\" ]; do [ \"$d\" = / ] && { echo \"agentskel: pre-bash-safety.sh did not run - no .claude/hooks/run above $PWD (if this is an agentskel project, reinstall its hooks: sync-skeleton Step 5o)\" >&2; exit 0; }; d=${d%/*}; d=${d:-/}; done; cd \"$d\" 2>/dev/null || { echo \"agentskel: pre-bash-safety.sh did not run - cannot enter $d\" >&2; exit 0; }; exec .claude/hooks/run pre-bash-safety.sh"
-          },
           {
             "type": "command",
             "if": "Bash(git*commit*)",
