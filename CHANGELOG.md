@@ -4,6 +4,39 @@
      Format: ## [DATE] — [Short Description]
      Include: what changed, why, files affected, any risks. -->
 
+## 2026-12-04 — v1.70.0: Claude Code defers to auto mode (PR #64)
+
+The owner's answer to the design review: if Claude Code's auto mode stops the
+prompts, the extra measures are not needed. It does, and they are not -- for
+Claude Code.
+
+Decisive fact: allow rules resolve BEFORE the classifier. Auto mode sets aside
+only rules broad enough to grant arbitrary code execution; narrow ones stay in
+effect. So the broad `Bash(git push *)`-style entries were not redundant, they
+were hiding those commands from a guard that would have blocked them, and the
+hook was patching a hole the config opened.
+
+Changed, Claude Code only: pre-bash-safety.sh unwired from
+core/claude-hooks/settings.json and .claude/settings.json (files stay on disk);
+9 broad allow patterns replaced with narrow ones. Everyday commands still
+resolve immediately and never prompt.
+
+Unchanged: Gemini, Cursor, Windsurf, Codex keep the blocklist -- no classifier
+there. The engine, helpers and both suites are byte-identical; no rule changed.
+The other 4 Claude hooks stay (narrow, rare, not the friction).
+
+Trade-off accepted knowingly: under Claude Code the hard refusals are gone --
+the classifier asks where agentskel refused, and the user can approve.
+
+sync-skeleton Step 5p carries it downstream, warning that narrowing the allow
+rules is the half that is easy to skip. Downstream reality: HelpDesk-Web and
+Bitsmedia-Blueprint are Claude-only; Muslim-Pro-Android also has .gemini/ and
+keeps the blocklist there.
+
+261/261, 169/169, 81/81, 13/13, 659 ok across 14 checks.
+
+affected: setup-skeleton, sync-skeleton
+
 ## 2026-12-04 — PR #62 merged; design review of Autopilot Mode opened (PR #63)
 
 v1.69.1 merged: BL-015 closed, main green (662 ok / 14 checks, 279/279,
