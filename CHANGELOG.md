@@ -15,7 +15,7 @@ This was independent of which hook version a project ran — including v1.69.0, 
 **The fix.** All 31 hook entries, across the five tool templates and agentskel's own `.claude/settings.json`, now walk up to the project root, `cd` there, and hand over to a dispatcher (`core/claude-hooks/run`, installed into each tool's hook folder):
 
 ```
-d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && exit 2; d=${d%/*}; d=${d:-/}; done; cd "$d" && exec .claude/hooks/run pre-bash-safety.sh
+d=$PWD; while [ ! -x "$d/.claude/hooks/run" ]; do [ "$d" = / ] && { echo "agentskel: .claude/hooks/run not found above $PWD - pre-bash-safety.sh BLOCKED" >&2; exit 2; }; d=${d%/*}; d=${d:-/}; done; cd "$d" && exec .claude/hooks/run pre-bash-safety.sh
 ```
 
 Builtins only — no `git`, no environment variable, no subprocess:
@@ -24,19 +24,29 @@ Builtins only — no `git`, no environment variable, no subprocess:
 - **not `CLAUDE_PROJECT_DIR`** — only Claude Code sets it, and a value inherited by another tool silently redirects the lookup to a different project;
 - **no forks**, where the earlier shape cost two subprocesses on every shell command the agent issued.
 
-If no project root is found the finder **blocks** (exit 2) rather than failing open. The Stop hook entry is the single exception, exiting 0: a guard that cannot be found must not strand the session.
+If no project root is found the finder **blocks** (exit 2) rather than failing open, and says why on stderr — a block with no reason reads as an unexplained failure and invites a retry loop. Two entries exit 0 instead: `stop-verify.sh` (a guard that cannot be found must not strand the session) and `pre-edit-check.sh` (advisory — the script only ever exits 0 itself, so making its absence block every edit would be stricter than the hook it stands in for).
 
-**New suite: `core/claude-hooks/hook-path-resolution.test.sh`** — 208 cases, wired into CI. Neither existing suite could see this fault: `pre-bash-safety.test.sh` and `pre-bash-safety-tools.test.sh` both invoke the hook by a path they build themselves, so neither ever exercises the string the config carries. That blind spot is why BL-015 survived every green run.
+**New suite: `core/claude-hooks/hook-path-resolution.test.sh`** — 224 cases, wired into CI. Neither existing suite could see this fault: `pre-bash-safety.test.sh` and `pre-bash-safety-tools.test.sh` both invoke the hook by a path they build themselves, so neither ever exercises the string the config carries. That blind spot is why BL-015 survived every green run.
 
-It asserts both halves — the hook is **found** (never 127) *and* **runs at the project root** — across every config, from six folders including the `.memory/` worktree and a nested repository, plus a stale `CLAUDE_PROJECT_DIR` and an outside-any-project fail-closed case. It also asserts its own case count, so a missing `python3` or an unparseable config cannot produce a green run that tested nothing. The config list is derived rather than hand-written, so a tool config that exists but was forgotten cannot be silently skipped.
+It asserts three things — the hook is **found** (never 127), **runs at the project root**, and **receives its stdin intact** — across every config, from six folders including the `.memory/` worktree and a nested repository, plus a stale `CLAUDE_PROJECT_DIR`, the dispatcher's own missing-hook branch (both exit-0 exceptions and four rejected hook names), and an outside-any-project case that also requires a reason on stderr. Each assertion was mutation-tested: consuming stdin, flipping the exit-0 arms, dropping the stderr message and removing the `cd` each turn it red. It also asserts its own case count, so a missing `python3` or an unparseable config cannot produce a green run that tested nothing. The config list is derived rather than hand-written, so a tool config that exists but was forgotten cannot be silently skipped.
 
-**`sync-skeleton` Step 5o (new).** Guard inverted on purpose: it must **not** be skipped for v1.69.0 projects, because they are the affected population. It installs the dispatcher, gives the exact command shape including the Stop hook's `exit 0` exception, and requires verifying with a stub that prints its working folder — because the hook reads its command from JSON on stdin, so a naive invocation exits 0 however correct the path is, which would tempt an agent to re-edit a config that was already right. Steps 5k and 5n, which still prescribed bare relative paths, were corrected too, along with 5m's cross-reference to 5k's snippet.
+**`sync-skeleton` Step 5o (new).** Guard inverted on purpose: it must **not** be skipped for v1.69.0 projects, because they are the affected population. It installs the dispatcher, gives the exact command shape including the Stop hook's `exit 0` exception, and requires verifying with a stub that prints its working folder — because the hook reads its command from JSON on stdin, so a naive invocation exits 0 however correct the path is, which would tempt an agent to re-edit a config that was already right. Steps 5k and 5n, which still prescribed bare relative paths, were corrected too, and both now say the dispatcher has to be installed *first* — a sync interrupted between them and 5o would otherwise leave a project where nothing is allowed. 5m's cross-reference, 5o's claim that the suite can be copied into a project (it cannot — it tests the skeleton's templates and exits 1 elsewhere), and 5o's over-broad "no subprocesses" wording were all corrected.
 
 **Still open (unchanged):** a hook that times out or cannot start for any *other* reason still fails open unless its settings entry sets `"onFailure": "block"` (BL-012). This closes one cause of "cannot start", not the class.
 
 **MASTER_PLAN:** one trigger matched (install/setup path — `sync-skeleton` gained a step, `setup-skeleton` installs the dispatcher), but the document describes the Step 5x *mechanism* rather than enumerating steps. Content already accurate; `Corresponds to:` marker bumped only.
 
-**Verification:** path resolution 208/208 (and 208/208 with `CLAUDE_PROJECT_DIR` set — the earlier shape scored 3/93 there) · rules 1,413/1,413 · tool wrappers 81/81 · pre-commit 145/145 · validator suite 13/13 · `validate.py` 499 ok / 0 fail.
+**Verification:** path resolution 224/224 (and 224/224 with `CLAUDE_PROJECT_DIR` set — the earlier shape scored 3/93 there) · rules 1,413/1,413 · tool wrappers 81/81 · pre-commit 145/145 · validator suite 13/13 · `validate.py` 543 ok / 0 fail across 13 checks. Eight mutation tests (four against check 13, four against the new suite) confirm each new guard fails on the defect it exists to catch.
+
+### Second review pass: the dispatcher was wired everywhere and installed in two places
+
+An independent review of the above found a regression it had introduced. The five tool templates were all rewritten to invoke `.<tool>/hooks/run`, but `setup-skeleton` was taught to copy that dispatcher only in its **Claude** and **Gemini** sections. A fresh install with `cursor`, `windsurf` or `codex` in Supported Tools therefore had no dispatcher at all: every hook entry walked to `/` and exited 2, blocking every shell command and every edit with an empty message, while `stop-verify` exited 0 and was silently dead. Reproduced by following the documented install verbatim.
+
+This is the pre-v1.68.0 bug — "the settings template wired a script setup never copied" — reintroduced in the same file that warns about it, which is why the fix is not just the three missing copy lines:
+
+**`scripts/validate.py` check 13 — hook install coverage (new).** Every file a shipped hook config *references* must be copied by the matching `setup-skeleton` section, and the dispatcher must additionally be made executable **by name** — the `chmod +x *.sh` globs never match `run`, and the finder's `-x` test treats a non-executable dispatcher exactly like a missing one. The check also holds agentskel's own `.claude/hooks/` and `.claude/settings.json` to the templates they were copied from, so this repo cannot quietly run different hooks than it ships.
+
+No test suite could have caught this: each one copies the dispatcher in itself, so none can see what `setup-skeleton` does or does not install. That is the structural gap behind both occurrences, and check 13 is what closes it.
 
 affected: sync-skeleton, setup-skeleton
 
