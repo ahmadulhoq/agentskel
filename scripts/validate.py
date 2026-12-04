@@ -21,6 +21,7 @@ Checks:
                              in all 5 inline-rule templates + installed copies
   11. changelog presence   — CHANGELOG.md has a section for the current VERSION
   12. unreleased changes   — no skeleton file changed since VERSION last moved (incl. uncommitted; a branch carrying its own bump passes)
+  13. hook install cover.  — every file a shipped hook config references is copied by setup-skeleton, and agentskel's own .claude/hooks mirrors the template
 
 Usage:
   scripts/validate.py            # run all checks; exit 1 on any failure
@@ -30,6 +31,7 @@ Usage:
 from __future__ import annotations
 
 import glob
+import json
 import re
 import subprocess
 import sys
@@ -738,6 +740,168 @@ def check_no_unreleased_skeleton_changes() -> Result:
     return r
 
 
+# Which setup-skeleton section is responsible for installing each tool's hooks.
+# The header text is matched verbatim, so renaming a section fails this check
+# loudly rather than silently skipping the tool it covers.
+HOOK_INSTALL_SECTIONS = {
+    ".claude": "**Claude Code**",
+    ".gemini": "**Gemini CLI / Antigravity**",
+    ".cursor": "**Cursor**",
+    ".windsurf": "**Windsurf**",
+    ".codex": "**Codex**",
+}
+# Sections that end a hook-install section without owning one of their own.
+HOOK_SECTION_TERMINATORS = ("**Copilot**",)
+
+HOOK_CMD_DISPATCHER_RE = re.compile(r"\.([a-z]+)/hooks/run")
+
+
+def _hook_commands(path: Path) -> list[str]:
+    """Every distinct `command` string anywhere in a hook config."""
+    out: list[str] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            cmd = node.get("command")
+            if isinstance(cmd, str) and cmd not in out:
+                out.append(cmd)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(json.loads(_read(path)))
+    return out
+
+
+def check_hook_install_coverage() -> Result:
+    """
+    A hook config names files that something else has to put on disk. When the
+    two drift, nothing fails: the config is valid JSON, the suites invoke hooks
+    by paths they build themselves, and the gap only shows up on a fresh
+    install, as a tool that blocks every command or a guard that never runs.
+
+    This has now bitten twice. Pre-v1.68.0 the settings template wired
+    `pre-bash-safety.sh` and setup never copied it. In v1.69.1 every template
+    was rewired to `.<tool>/hooks/run` and only the Claude and Gemini sections
+    were taught to copy it, so a fresh Cursor, Windsurf or Codex install had
+    every hook entry walk to `/` and exit 2 — every shell command and every
+    edit blocked, with `stop-verify` silently dead.
+
+    So: for each shipped config, take the files its commands reference and
+    require the matching setup-skeleton section to copy them. The dispatcher
+    additionally has to be made executable by name, because the `*.sh` globs
+    never match it and the finder's `-x` test treats a non-executable
+    dispatcher exactly like a missing one.
+    """
+    r = Result("hook install coverage")
+    doc_path = REPO / "roles/dev/workflows/setup-skeleton.md"
+    doc = _read(doc_path)
+
+    # Slice the doc into per-tool sections by header position.
+    marks: list[tuple[int, str]] = []
+    for dot, header in HOOK_INSTALL_SECTIONS.items():
+        idx = doc.find(header)
+        if idx < 0:
+            r.bad(f"setup-skeleton.md: no section headed {header} (for {dot}/hooks/)")
+            continue
+        marks.append((idx, dot))
+    for term in HOOK_SECTION_TERMINATORS:
+        idx = doc.find(term)
+        if idx >= 0:
+            marks.append((idx, ""))
+    marks.sort()
+    sections: dict[str, str] = {}
+    for i, (start, dot) in enumerate(marks):
+        end = marks[i + 1][0] if i + 1 < len(marks) else len(doc)
+        if dot:
+            sections[dot] = doc[start:end]
+
+    configs = sorted(
+        glob.glob(str(REPO / "core/*-hooks/settings.json"))
+        + glob.glob(str(REPO / "core/*-hooks/hooks.json"))
+    )
+    if not configs:
+        r.bad("no core/*-hooks/*.json configs found — the glob or the layout changed")
+        return r
+
+    for cfg in configs:
+        path = Path(cfg)
+        rel = path.relative_to(REPO)
+        referenced: set[str] = set()
+        dots: set[str] = set()
+        for cmd in _hook_commands(path):
+            m = HOOK_CMD_DISPATCHER_RE.search(cmd)
+            if not m:
+                continue
+            dots.add(f".{m.group(1)}")
+            referenced.add("run")
+            referenced.add(cmd.split()[-1])
+        if not referenced:
+            continue
+        if len(dots) != 1:
+            r.bad(f"{rel}: commands target {sorted(dots) or 'no'} hook folder(s); expected exactly one")
+            continue
+        dot = dots.pop()
+        section = sections.get(dot)
+        if section is None:
+            r.bad(f"{rel}: references {dot}/hooks/ but setup-skeleton.md has no section for it")
+            continue
+        lines = section.splitlines()
+        # Only COPY instructions count. A chmod line names the same paths, so
+        # counting it would let the copy be deleted while this check stayed
+        # green — which is exactly the failure being guarded against. Keyed on
+        # the copy arrow / the word Copy, not on the absence of "chmod": the
+        # Claude and Gemini copy steps say "and `chmod +x` the dispatcher" in
+        # the same breath.
+        copy_lines = [ln for ln in lines if "\u2192" in ln or "Copy" in ln]
+        for name in sorted(referenced):
+            dest = f"{dot}/hooks/{name}"
+            # Either the explicit destination path, or the file named on a line
+            # that copies into the hooks folder (the Claude section copies
+            # several files into `.claude/hooks/` in one instruction).
+            token = re.compile(r"(?:^|[`/\s])" + re.escape(name) + r"(?:$|[`\s,)])")
+            if any(dest in ln or (f"{dot}/hooks" in ln and token.search(ln)) for ln in copy_lines):
+                r.ok()
+            else:
+                r.bad(
+                    f"{rel}: references {dest}, but the setup-skeleton "
+                    f"{HOOK_INSTALL_SECTIONS[dot]} section never copies it — "
+                    f"a fresh install would not have it"
+                )
+        if any("chmod" in ln and f"{dot}/hooks/run" in ln for ln in lines):
+            r.ok()
+        else:
+            r.bad(
+                f"{rel}: the setup-skeleton {HOOK_INSTALL_SECTIONS[dot]} section never "
+                f"chmods {dot}/hooks/run by name (the `*.sh` glob does not match it, and "
+                f"the finder's -x test makes a non-executable dispatcher a missing one)"
+            )
+
+    # agentskel runs its own skeleton. If the installed copies drift from the
+    # templates, CI stays green while this repo's sessions run different hooks.
+    installed = REPO / ".claude/hooks"
+    for src in sorted(glob.glob(str(REPO / "core/claude-hooks/*"))):
+        src_path = Path(src)
+        if src_path.suffix in (".test.sh",) or src_path.name.endswith(".test.sh"):
+            continue
+        mirror = installed / src_path.name
+        if not mirror.exists():
+            continue
+        if _read(mirror) != _read(src_path):
+            r.bad(f".claude/hooks/{src_path.name} has drifted from core/claude-hooks/{src_path.name}")
+        else:
+            r.ok()
+    own = REPO / ".claude/settings.json"
+    if own.exists():
+        if _read(own) != _read(REPO / "core/claude-hooks/settings.json"):
+            r.bad(".claude/settings.json has drifted from core/claude-hooks/settings.json")
+        else:
+            r.ok()
+    return r
+
+
 CHECKS = [
     check_frontmatter,
     check_description_length,
@@ -751,6 +915,7 @@ CHECKS = [
     check_inline_rules_propagation,
     check_changelog_has_version,
     check_no_unreleased_skeleton_changes,
+    check_hook_install_coverage,
 ]
 
 
