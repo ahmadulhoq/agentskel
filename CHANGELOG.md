@@ -1,5 +1,106 @@
 # agentskel Changelog
 
+## v1.72.0 — 2026-12-22
+
+### Backlog sweep: seven guard defects, three accepted limits
+
+Seven items that had accumulated since v1.68.0, most of them found by reviews
+of other work and parked. Three more are closed as decisions rather than bugs.
+
+**BL-005 — a stop check that produced no output (cursor, gemini).** Both built
+their deny JSON by interpolating `$WARNINGS` into python source through an
+unquoted heredoc. A filename holding a triple quote or a backslash broke the
+generated program, python printed nothing, and a stop hook that emits no JSON
+is a stop check that did not happen. Verified: with a staged file named
+`we"""ird\back.txt` the old form produced no valid JSON. The message goes
+through the environment now, the same fix v1.68.0 applied to cursor's `deny()`.
+
+**BL-012 — a crashed rule engine allowed the command.** The four wrapper tools
+treated every engine exit status but 2 as "allow", so a killed engine, a
+missing `python3`, or a syntax error let the command run unchecked: the guard
+switching itself off exactly when it is broken. Claude Code expresses this as
+`onFailure: block`, which v1.71.0 set on the one Claude config that wires the
+hook; these tools have no such key, so the wrapper decides. The engine answers
+0 or 2 and nothing else, so anything else now blocks and names the status.
+
+**BL-011 — the guard's own files were editable.** Bash hooks never see the Edit
+and Write tools, so an agent could rewrite or truncate `pre-bash-safety.sh` and
+then run anything. Two halves: `pre-edit-check` now denies an Edit/Write aimed
+at a hook script or hook config, and the engine blocks truncating, chmod-ing
+off, moving or deleting one from Bash.
+
+Both are bounded on purpose, and the bounds are documented rather than implied.
+`chmod +x` stays allowed, because making a hook executable is how it is
+*installed* — only the modes that take the exec bit away count. `cp` stays
+allowed for the same reason, which means `cp /dev/null <hook>` still gets
+through: this is a speed bump, not a wall. Cursor has no Edit/Write guard at
+all, because its edit hook is `afterFileEdit` and fires once the file has
+already changed.
+
+**BL-021 — a git global option skipped every structural check.**
+`pre-commit-check`'s gate matched `git<space>commit` only, so `git -C /path
+commit`, `git -c user.name=x commit` and `/usr/bin/git commit` reached the
+description check and then skipped the skeleton VERSION/README/MASTER_PLAN
+checks entirely. v1.68.0 widened the *config* matcher for these forms; this
+inner gate was missed. It now uses the same `git` prefix `pre-bash-safety`
+uses, so the two spellings cannot drift apart. `git commit-tree`, `git-commit`
+and `legit commit` still skip, and are asserted.
+
+**BL-019 — the fallback refused ordinary English.** When the per-command reader
+cannot run, the engine falls back to blunt matching — and it matched `rm`
+*anywhere* in the line, so `echo clean restore confirmed` was blocked over the
+letters inside "confi**rm**ed". So were "performed" and "warm". A command with
+no destructive content was refused, which pushes an agent toward an override it
+is forbidden to self-approve. The fallback's five patterns now require a
+non-letter before the word. The trade is `-O'rm …'`, where `rm` follows a
+letter; the reader handles that when it is working, and a guard that cries wolf
+on ordinary English is worse than one that misses a contrivance.
+
+**BL-004 — nothing noticed when a task never logged itself.** The v1.68.0
+commit gate was removed because it refused the first commit of every task and
+only proved the *previous* task was logged. `stop-verify` now compares the
+newest project commit with the newest commit touching `.memory/CHANGELOG.md`
+and says so when the code is ahead. It is a notice, never a block: a stop hook
+that refuses a stop the agent cannot satisfy loops forever.
+
+**BL-018 — the Cursor plugin's hook had no fixed path.** `hooks/hooks-cursor.json`
+ran `./hooks/session-start`, relative to whatever directory Cursor used. That
+is the BL-015 bug class in the population the v1.69.1 sweep did not cover: this
+file belongs to `.cursor-plugin/`, not to the five tool templates. It now
+accepts `${CURSOR_PLUGIN_ROOT}` or `${CLAUDE_PLUGIN_ROOT}`, falls back to the
+old relative path rather than failing, and says on stderr when it cannot find
+the script. Not verified against a live Cursor: the variable names come from
+Cursor's plugin reference and forum reports, and the inconsistent working
+directory for plugin hooks is a known Cursor bug.
+
+**Two new suites, both wired into CI.**
+`pre-edit-check.test.sh` (54 cases) covers the enforcement-file guard: the deny
+list, the allow list — ordinary work and the skeleton's own `core/` templates
+must stay editable — and a malformed payload, which must not deny anything.
+`stop-verify.test.sh` (28 cases) covers BL-005 and BL-004 across all four
+variants, including that the changelog notice never blocks. It earned its place
+immediately: it caught the BL-004 patch landing *below* `exit 0` in the windsurf
+variant, where it could never run.
+
+The rules suite gains 21 enforcement-file cases and 9 that force the strict
+fallback by installing the engine without its reader — the only way to reach
+that path deterministically.
+
+**Closed as decisions, not fixed.**
+BL-013 (run-time values) stays a documented limit; that was the owner's call in
+v1.69.0 and nothing has changed it. BL-022 (a nested repository judged by the
+outer project) is accepted: before v1.69.1 those commands exited 127 and ran
+unchecked, so this is strictly more checking, just sometimes the wrong
+repository's. BL-024 (the merged-branch ASK path) keeps its code; v1.71.0
+pinned down where it is reachable, which was the actual gap.
+
+**Deferred.** BL-016 (upstream MCU-Watchlist TD-024: `stop-verify` and
+`pre-memory-push` from any folder) is a release of its own — two hooks
+rewritten, suites ported from vitest, and a `.gitattributes` migration for every
+downstream `ai-memory` branch. Planned separately rather than bolted on here.
+
+affected: setup-skeleton, sync-skeleton
+
 ## v1.71.0 — 2026-12-05
 
 ### A re-wire path for sessions with no classifier

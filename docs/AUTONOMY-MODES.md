@@ -145,6 +145,21 @@ while every spelling of the destructive forms is still caught. If the reader can
   - a command name from a substitution or variable (`$(command -v git) reset --hard`, `${GIT:-git} …`);
   - arguments read from stdin (`… | xargs git push origin`, `parallel git ::: …`);
   - a shell alias or function that wraps a command (`f(){ git reset "$@"; }; f --hard`).
+- **A nested repository is judged by the outer project** (BL-022, accepted v1.72.0). The
+  walk-up stops at the first ancestor holding `<tool>/hooks/run`, with no check that it
+  owns the repository the command targets, so inside a vendored clone or submodule
+  `stop-verify` reports the outer repo's dirty files and `pre-commit-check` reads the
+  outer `.memory/CONFIG.md`. Left as is deliberately: before v1.69.1 those commands
+  exited 127 and ran unchecked, so this is strictly more checking, just sometimes the
+  wrong repository's. A nested repo that wants its own verdict installs its own hooks.
+- **The enforcement files can still be overwritten by a copy** (BL-011, v1.72.0). Writing,
+  chmod-ing off, moving or deleting a hook script or hook config is blocked, and
+  `pre-edit-check` denies an Edit/Write aimed at one. `cp` is deliberately left alone,
+  because copying a file into place is how `setup-skeleton` and `sync-skeleton` install
+  these very files — so `cp /dev/null <hook>` still gets through. The point is that
+  switching the guard off should take a deliberate, visible act, not one word. Cursor's
+  edit hook is `afterFileEdit`, which fires after the write, so there is no Edit/Write
+  guard there at all.
 - **Interpreters.** Arguments passed to a program as a list are not shell text (`python3 -c 'subprocess.run(["git","reset","--hard"])'`, `perl -e 'system(...)'`, `node -e …`).
 - **Its own files.** The hook checks Bash commands only. Overwriting it from Bash is an ordinary file write (`: > .claude/hooks/pre-bash-safety.sh`), and the Edit / Write tools never pass through a Bash hook (BL-011).
 - **Its own failure.** If the hook times out or cannot start, Claude Code lets the command run, unless the hook's settings entry sets `"onFailure": "block"` (Claude Code v2.1.295+). The interactive template does not set it (BL-012); `settings.headless.json` does, because there is no classifier behind that one. If only `pre-bash-commands.py` fails, the hook falls back to blocking every destructive word.
