@@ -131,6 +131,25 @@ for t in "${TOOLS[@]}"; do
     if [ "$got" = BLOCK ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL [$t: $got, want BLOCK] engine missing"; fi
 done
 
+echo "== a rule engine that crashes blocks, instead of turning the guard off"
+# BL-012: the wrapper used to treat every status but 2 as "allow", so a killed
+# engine, a missing python3 or a syntax error let the command run unchecked --
+# the guard switching itself off exactly when it is broken. Claude Code says
+# this with onFailure=block; these tools have no such key, so the wrapper does.
+for t in "${TOOLS[@]}"; do
+    mkdir -p "$TMP/crash-$t"
+    cp "$CORE/$t-hooks/pre-bash-safety.sh" "$TMP/crash-$t/"
+    cp "$CORE/claude-hooks/pre-bash-heredocs.py" "$CORE/claude-hooks/pre-bash-commands.py" "$TMP/crash-$t/"
+    printf '#!/bin/sh\nexit 137\n' > "$TMP/crash-$t/pre-bash-safety-engine.sh"
+    chmod +x "$TMP/crash-$t/pre-bash-safety-engine.sh"
+done
+for t in "${TOOLS[@]}"; do
+    out=$(cd "$R0" && hook_json "$t" "$R0" 'git status' | bash "$TMP/crash-$t/pre-bash-safety.sh" 2>/dev/null); rc=$?
+    got=$(classify "$t" "$rc" "$out")
+    if [ "$got" = BLOCK ]; then pass=$((pass + 1))
+    else fail=$((fail + 1)); echo "FAIL [$t: $got, want BLOCK] engine exited 137 (crashed) — must not fall through to allow"; fi
+done
+
 echo "== each tool's config runs the wrapper first on every shell command"
 WIRE=$(python3 - "$CORE" "${TOOLS[@]}" <<'PY'
 import json, re, sys

@@ -32,3 +32,6 @@ jobs:
         run: bash core/claude-hooks/pre-bash-safety-tools.test.sh
       - name: Hook path resolution suite
         run: bash core/claude-hooks/hook-path-resolution.test.sh
+
+      - name: Enforcement-file guard suite
+        run: bash core/claude-hooks/pre-edit-check.test.sh
