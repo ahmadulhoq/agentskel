@@ -35,3 +35,6 @@ jobs:
 
       - name: Enforcement-file guard suite
         run: bash core/claude-hooks/pre-edit-check.test.sh
+
+      - name: Stop-verify suite
+        run: bash core/claude-hooks/stop-verify.test.sh

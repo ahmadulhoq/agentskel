@@ -30,6 +30,22 @@ ${MEMORY_DIRTY}
     fi
 fi
 
+
+# --- BL-004: did this task log itself? -------------------------------------
+# Compares the newest commit on the project branch with the newest commit that
+# touched .memory/CHANGELOG.md. Project newer => the work landed and the log
+# did not. A NOTICE only: it is added to the output but never to WARNINGS, so
+# it cannot block a stop on its own and cannot loop.
+CHANGELOG_NOTICE=""
+if [ -d ".memory" ]; then
+    LAST_CODE=$(git log -1 --format=%ct 2>/dev/null || true)
+    LAST_LOG=$(git -C .memory log -1 --format=%ct -- CHANGELOG.md 2>/dev/null || true)
+    if [ -n "$LAST_CODE" ] && [ -n "$LAST_LOG" ] && [ "$LAST_CODE" -gt "$LAST_LOG" ] 2>/dev/null; then
+        CHANGELOG_NOTICE="Note: the newest project commit is newer than the newest .memory/CHANGELOG.md commit — if this task changed files outside .memory/, run task-completion so it is logged. (Not blocking.)"
+    fi
+fi
+# --- end BL-004 -------------------------------------------------------------
+
 if [ -n "$WARNINGS" ]; then
     # Emit a JSON object with the warning, blocking the loop so the agent
     # addresses it. systemMessage shows the warning to the user.
@@ -50,5 +66,12 @@ print(json.dumps({
     exit 0
 fi
 
+if [ -n "$CHANGELOG_NOTICE" ]; then
+    NOTICE_MSG="$CHANGELOG_NOTICE" python3 -I -c '
+import json, os
+print(json.dumps({"decision": "allow", "systemMessage": os.environ["NOTICE_MSG"]}))
+' || printf '{"decision":"allow"}\n'
+    exit 0
+fi
 printf '{"decision":"allow"}\n'
 exit 0
