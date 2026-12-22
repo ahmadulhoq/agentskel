@@ -4,6 +4,47 @@
      Format: ## [DATE] — [Short Description]
      Include: what changed, why, files affected, any risks. -->
 
+## 2026-12-22 — v1.72.0: backlog sweep, seven guard defects + three accepted limits
+
+The owner asked for the whole backlog. Triaged first: five of eleven items
+existed only to make the blocklist exhaustive, which matters far less now that
+Claude Code does not wire it; BL-016 is a release of its own. Agreed scope was
+seven fixes + three closes, BL-016 deferred.
+
+Fixed:
+- BL-005 cursor/gemini stop-verify built deny JSON by interpolating $WARNINGS
+  into python source; a filename with a triple quote or backslash produced NO
+  json, i.e. no stop check, silently. Now passed via the environment.
+- BL-012 the four wrappers treated every engine exit but 2 as allow, so a
+  killed engine or missing python3 let commands through. Now anything but 0/2
+  blocks and names the status.
+- BL-011 the guard's own files were editable. pre-edit-check denies Edit/Write
+  to hook scripts and hook configs (not cursor — afterFileEdit is too late);
+  the engine blocks truncate/chmod-off/mv/rm. `chmod +x` and `cp` stay allowed
+  because that is how installs work, so `cp /dev/null <hook>` still gets
+  through — documented as a speed bump, not a wall.
+- BL-021 `git -C <dir> commit` and friends skipped every structural check. The
+  gate now uses pre-bash-safety's own GIT_CMD prefix.
+- BL-019 the strict fallback matched `rm` anywhere, blocking `echo clean
+  restore confirmed`. All five fallback patterns are word-bounded now.
+- BL-004 stop-verify notices when the newest project commit is newer than the
+  newest CHANGELOG commit. A notice, never a block — a blocking stop the agent
+  cannot satisfy loops.
+- BL-018 the Cursor PLUGIN's hook ran ./hooks/session-start. Now accepts
+  ${CURSOR_PLUGIN_ROOT} or ${CLAUDE_PLUGIN_ROOT}, falls back rather than
+  failing. Not verified against a live Cursor — variable names from the plugin
+  reference and forum reports.
+
+Closed as decisions: BL-013 (run-time values stay a documented limit),
+BL-022 (nested repo judged by the outer project — strictly more checking than
+the pre-v1.69.1 127), BL-024 (ASK path kept; v1.71.0 pinned its reachability).
+
+Two new suites wired into CI: pre-edit-check.test.sh (54) and
+stop-verify.test.sh (28). The latter immediately caught the BL-004 patch
+landing below `exit 0` in the windsurf variant.
+
+affected: setup-skeleton, sync-skeleton
+
 ## 2026-12-05 — v1.71.0: headless re-wire + the ASK path gets a caller (PR #65)
 
 Closes BL-023 and BL-024, both opened by v1.70.0's own review.
