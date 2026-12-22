@@ -3,7 +3,7 @@
   "hooks": {
     "sessionStart": [
       {
-        "command": "./hooks/session-start"
+        "command": "sh -c 'd=\"${CURSOR_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-}}\"; [ -n \"$d\" ] || d=\".\"; [ -x \"$d/hooks/session-start\" ] || { echo \"agentskel: session-start not found under $d - plugin context not injected\" >&2; exit 0; }; exec \"$d/hooks/session-start\"'"
       }
     ]
   }

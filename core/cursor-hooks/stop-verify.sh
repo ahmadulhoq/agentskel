@@ -27,16 +27,20 @@ ${MEMORY_DIRTY}
 fi
 
 if [ -n "$WARNINGS" ]; then
-    python3 - <<PY
-import json
-msg = """agentskel stop check:
-$WARNINGS"""
+    # The message goes through the ENVIRONMENT, never into python source. A
+    # filename containing """ or a backslash used to break the generated
+    # program, and a stop hook that emits no JSON fails open -- no stop check
+    # at all, silently (BL-005). Same fix as v1.68.0's cursor deny().
+    STOP_MSG="agentskel stop check:
+$WARNINGS" python3 -I -c '
+import json, os
+msg = os.environ["STOP_MSG"]
 print(json.dumps({
     "permission": "deny",
     "user_message": msg,
     "agent_message": msg,
 }))
-PY
+' || printf '{"permission":"deny","user_message":"agentskel stop check: see the terminal","agent_message":"agentskel stop check: see the terminal"}\n'
     exit 0
 fi
 

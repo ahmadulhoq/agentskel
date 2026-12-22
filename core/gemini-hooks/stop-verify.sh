@@ -33,16 +33,20 @@ fi
 if [ -n "$WARNINGS" ]; then
     # Emit a JSON object with the warning, blocking the loop so the agent
     # addresses it. systemMessage shows the warning to the user.
-    python3 - <<PY
-import json
-msg = """agentskel stop check:
-$WARNINGS"""
+    # The message goes through the ENVIRONMENT, never into python source. A
+    # filename containing """ or a backslash used to break the generated
+    # program, and a stop hook that emits no JSON fails open -- no stop check
+    # at all, silently (BL-005).
+    STOP_MSG="agentskel stop check:
+$WARNINGS" python3 -I -c '
+import json, os
+msg = os.environ["STOP_MSG"]
 print(json.dumps({
     "decision": "deny",
     "reason": msg,
     "systemMessage": msg,
 }))
-PY
+' || printf '{"decision":"deny","reason":"agentskel stop check: see the terminal","systemMessage":"agentskel stop check: see the terminal"}\n'
     exit 0
 fi
 
