@@ -1945,5 +1945,67 @@ floor BLOCKED 'git push origin -- +main'
 check BLOCKED 'git push origin -- +main'
 floor ALLOWED 'git push origin main -- -f'
 
+# --- BL-011: the enforcement files themselves ------------------------------
+# Disabling the guard must take a deliberate, visible act. `cp` is left alone
+# on purpose: copying a file into place is how setup-skeleton and
+# sync-skeleton install these very files, so this is a speed bump, not a wall
+# (`cp /dev/null <hook>` still gets through, and that is documented).
+check BLOCKED ': > .claude/hooks/pre-bash-safety.sh'
+check BLOCKED '> .claude/hooks/run'
+check BLOCKED 'rm .claude/hooks/pre-bash-safety.sh'
+check BLOCKED 'rm .claude/settings.json'
+check BLOCKED 'mv .cursor/hooks.json /tmp/x'
+check BLOCKED 'chmod 000 .claude/hooks/pre-bash-safety.sh'
+check BLOCKED 'chmod -x .claude/hooks/run'
+check BLOCKED 'chmod a-x .gemini/hooks/pre-bash-safety.sh'
+check BLOCKED 'chmod ug-x .claude/hooks/run'
+check BLOCKED 'chmod 644 .claude/hooks/run'
+check BLOCKED 'rm .windsurf/hooks.json'
+check BLOCKED 'rm .codex/hooks.json'
+check BLOCKED 'truncate -s 0 .claude/hooks/pre-bash-safety.sh'
+# installing is not disabling
+check ALLOWED 'chmod +x .claude/hooks/run'
+check ALLOWED 'chmod u+x .claude/hooks/run'
+check ALLOWED 'chmod 755 .claude/hooks/run'
+check ALLOWED 'cp core/claude-hooks/run .claude/hooks/run'
+check ALLOWED 'cat .claude/hooks/pre-bash-safety.sh'
+# and the skeleton's own templates are ordinary files
+check ALLOWED 'rm core/claude-hooks/scratch.txt'
+check ALLOWED 'chmod +x core/claude-hooks/run'
+check ALLOWED 'chmod -x scripts/install-agent.sh'
+
+# --- BL-019: the strict fallback must not block ordinary English ----------
+# When the per-command reader cannot run, the engine falls back to blunt
+# matching. It used to match `rm` ANYWHERE in the line, so `echo clean restore
+# confirmed` was refused -- no destructive content at all -- which pushes an
+# agent toward an override it is forbidden to self-approve. The fallback is
+# forced here by installing the engine WITHOUT pre-bash-commands.py, which is
+# the only way to reach that path deterministically.
+FB="$(mktemp -d)"
+# $HOOK is the engine under test (the suite takes a path argument, so this
+# follows an installed copy too). Its helpers live beside it; pre-bash-commands.py
+# is deliberately NOT copied.
+cp "$HOOK" "$FB/pre-bash-safety.sh"
+cp "$(dirname "$HOOK")/pre-bash-heredocs.py" "$FB/" 2>/dev/null || true
+fb() { # want command
+    local want=$1 cmd=$2 rc=0
+    printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":%s}}' \
+        "$FB" "$(printf '%s' "$cmd" | python3 -I -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" \
+        | bash "$FB/pre-bash-safety.sh" >/dev/null 2>&1 || rc=$?
+    local got=ALLOWED; [ "$rc" = 2 ] && got=BLOCKED
+    if [ "$got" = "$want" ]; then pass=$((pass+1))
+    else fail=$((fail+1)); printf 'FAIL [fallback] %s: got %s want %s\n' "$cmd" "$got" "$want"; fi
+}
+fb ALLOWED 'echo clean restore confirmed'
+fb ALLOWED 'echo task performed'
+fb ALLOWED 'echo warm start'
+fb ALLOWED 'echo legitimate change'
+fb ALLOWED 'echo brought the file'
+fb BLOCKED 'rm -rf build'
+fb BLOCKED 'rm -r -f build'
+fb BLOCKED 'git push --force origin main'
+fb BLOCKED 'git branch -D feature'
+rm -rf "$FB"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
