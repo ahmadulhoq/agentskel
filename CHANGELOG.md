@@ -4,6 +4,36 @@
      Format: ## [DATE] — [Short Description]
      Include: what changed, why, files affected, any risks. -->
 
+## 2026-12-23 — v1.72.1: cut-release prescribes an annotated tag + 95 tags backfilled
+
+The owner asked for the backfill and the one-line fix after the v1.72.0 tagging
+turned up the inconsistency.
+
+Backfill: 99 annotated tags, dated to their own release commit and marked
+"Backfilled" in the tag message. 95 came from walking `main`'s first-parent line
+and recording where `VERSION` changed — v1.72.0 landed on 5263a9d by that
+method, matching the tag already pushed by hand, which is what made the method
+trustworthy.
+
+That method alone would have missed four. v1.48.0, v1.49.0, v1.55.1 and v1.65.1
+shipped bundled inside a merge that also carried a later bump, so they were
+never `main`'s first-parent state, yet each has its own CHANGELOG entry as a
+release. They are tagged on the merged-branch commit where `VERSION` held that
+value, and their tag messages say so. v1.65.1 needed a judgement call: five
+commits carry that `VERSION`, but four are labelled v1.66.0 in their subjects —
+the bump to 1.66.0 came late — so the tag sits on the first, 82af723.
+
+Verification: every tag's commit was read back and its `VERSION` file compared
+to the tag name, 99/99; and the set of values `VERSION` ever held anywhere in
+history now equals the set of tags, so nothing is left untagged.
+
+Fix: `cut-release` Step 6 now says `git tag -a`. Source + `.agents/` mirror, so
+validator check 14 stays green.
+
+Not done: nothing. BL-016 remains the only open backlog item, still deferred.
+
+affected: cut-release
+
 ## 2026-12-23 — Release tags: v1.72.0 tagged, the first tag this repo has had
 
 agentskel ships a `cut-release` workflow telling downstream projects to tag the
