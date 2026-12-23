@@ -1,5 +1,26 @@
 # agentskel Changelog
 
+## v1.72.1 — 2026-12-23
+
+### cut-release prescribes an annotated tag
+
+`cut-release` Step 6 told downstream projects to ship releases with
+`git tag vX.Y.Z` — a lightweight tag. Two steps earlier the same workflow reads
+the history with `git log $(git describe --tags --abbrev=0)..HEAD`. That works,
+because `--tags` includes lightweight tags, but anything else reaching for
+`git describe` without the flag sees nothing, and a lightweight tag records no
+tagger, date or message. Step 6 now prescribes `git tag -a`.
+
+Found while tagging agentskel itself: the skeleton has prescribed tagging since
+its initial commit and had never carried a single tag. All 99 releases are now
+tagged, verified by reading `VERSION` back out of every tagged commit and
+confirming it matches the tag name.
+
+Files: `roles/dev/workflows/cut-release.md`, `.agents/workflows/cut-release.md`,
+`VERSION`, `README.md`, `CHANGELOG.md`.
+
+affected: cut-release
+
 ## v1.72.0 — 2026-12-22
 
 ### Backlog sweep: seven guard defects, three accepted limits
