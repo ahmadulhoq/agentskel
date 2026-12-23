@@ -231,6 +231,9 @@ expect BLOCK "git -C <dir> commit reaches the structural checks" "$MAIN" "git -C
 expect BLOCK "git -c <cfg> commit reaches them too" "$MAIN" 'git -c user.name=a commit -am "probe"'
 expect BLOCK "git --no-pager commit reaches them too" "$MAIN" 'git --no-pager commit -m "probe"'
 expect ALLOW "git commit-tree is not a commit" "$MAIN" 'git commit-tree HEAD^{tree} -m "probe"'
+# ...but a commit aimed at ANOTHER repository must not be judged by this
+# project's markers. Widening the gate made this reachable for the first time.
+expect ALLOW "git -C <other repo> commit is not judged by this project" "$MAIN" "git -C $WT commit -m \"probe\""
 expect ALLOW "memory commit (cd .memory) skipped despite the project failing" "$MAIN" 'cd .memory && git commit -m "agent: x"'
 expect ALLOW "memory commit (git -C .memory) skipped despite the project failing" "$MAIN" 'git -C .memory commit -m "agent: x"'
 expect ALLOW "memory commit (absolute cd) skipped despite the project failing" "$MAIN" "cd $MEM && git commit -m \"agent: x\""

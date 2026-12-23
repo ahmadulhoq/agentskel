@@ -111,6 +111,35 @@ for v in "${VARIANTS[@]}"; do
     [ "$NOTICE" = no ] && ok || bad "$v: notice still firing after the log caught up"
 done
 
+echo "== a commit that is already pushed is not this session's work"
+# The notice used to compare HEAD's timestamp alone, so a `git pull` of a
+# teammate's commit, a merge commit or a rebase tripped it -- and then it fired
+# on every stop of every later session, including read-only ones where
+# task-completion must not be run. Only unpushed work counts now.
+U="$TMP/up"; W="$TMP/wk"
+git init -q --bare -b main "$U"
+git clone -q "$U" "$W" 2>/dev/null
+g "$W" config user.email t@t.t; g "$W" config user.name t
+printf 'a\n' > "$W/a.txt"; g "$W" add a.txt
+GIT_AUTHOR_DATE="2026-01-01T10:00:00" GIT_COMMITTER_DATE="2026-01-01T10:00:00" g "$W" commit -m code
+g "$W" push origin main
+g "$W" branch ai-memory
+g "$W" worktree add "$W/.memory" ai-memory
+printf '# log\n' > "$W/.memory/CHANGELOG.md"; g "$W/.memory" add CHANGELOG.md
+GIT_AUTHOR_DATE="2026-01-01T09:00:00" GIT_COMMITTER_DATE="2026-01-01T09:00:00" g "$W/.memory" commit -m log
+# HEAD is newer than the changelog, but it is PUSHED: not this session's work
+for v in "${VARIANTS[@]}"; do
+    notice_seen "$W" "$v"
+    [ "$NOTICE" = no ] && ok || bad "$v: notice fired for a commit that is already pushed"
+done
+# local, unpushed work with no log entry still does say so
+printf 'b\n' > "$W/b.txt"; g "$W" add b.txt
+GIT_AUTHOR_DATE="2026-01-01T12:00:00" GIT_COMMITTER_DATE="2026-01-01T12:00:00" g "$W" commit -m "local work"
+for v in "${VARIANTS[@]}"; do
+    notice_seen "$W" "$v"
+    [ "$NOTICE" = yes ] && ok || bad "$v: unpushed work with a stale log went unnoticed"
+done
+
 echo "== a project with no .memory/ worktree is not nagged"
 N="$TMP/nomem"
 mkdir -p "$N"; git init -q "$N"
@@ -125,8 +154,9 @@ done
 # BL-004: 4 variants x (current: notice+rc, stale: notice+rc, caught-up: notice)
 #         = 4 x 5 = 20, of which windsurf's rc cases still apply (it exits 0)
 # no-memory: 4
-# 4 + 20 + 4 = 28
-EXPECTED=28
+# + 4 pushed-commit + 4 unpushed-work
+# 4 + 20 + 4 + 8 = 36
+EXPECTED=36
 echo
 echo "${VARIANTS[*]}: $pass passed, $fail failed"
 ran=$((pass+fail))

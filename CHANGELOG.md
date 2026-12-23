@@ -27,7 +27,9 @@ hook; these tools have no such key, so the wrapper decides. The engine answers
 and Write tools, so an agent could rewrite or truncate `pre-bash-safety.sh` and
 then run anything. Two halves: `pre-edit-check` now denies an Edit/Write aimed
 at a hook script or hook config, and the engine blocks truncating, chmod-ing
-off, moving or deleting one from Bash.
+off, moving or deleting one from Bash. The Bash half only runs where the
+engine is wired, which since v1.70.0 is every tool except interactive Claude
+Code — there, the Edit/Write half is the whole of it.
 
 Both are bounded on purpose, and the bounds are documented rather than implied.
 `chmod +x` stays allowed, because making a hook executable is how it is
@@ -85,6 +87,28 @@ variant, where it could never run.
 The rules suite gains 21 enforcement-file cases and 9 that force the strict
 fallback by installing the engine without its reader — the only way to reach
 that path deterministically.
+
+**What review changed.** The first cut of the BL-011 rule was both too broad
+and too narrow, and the breadth was the same false-positive class BL-019 exists
+to stop, two commits later: it matched the raw command, so a heredoc body or a
+`-m` message that merely *named* a hook path was refused — writing this very
+CHANGELOG would have been. It now reads `CMD_STRUCT`, which has heredocs and
+messages already stripped and hyphens intact.
+
+It was also missing the shapes that matter: `rm -r .claude/hooks` and
+`mv .claude/hooks /tmp/x` (the directory, not a file in it), `chmod -R a-x`
+(any flag before the mode defeated it), and `>>`, `1>` and `>|` redirects. And
+the rule protecting the guard was itself overridable — one prefixed word
+deleted the engine. It takes `no-override` now, as the remote-delete block
+does. Eleven cases pin all of it.
+
+Three more from the same pass: the Edit/Write guard failed open when its own
+reader could not run (BL-012's rule, not applied to the hook this release
+added); the BL-004 notice compared HEAD's timestamp alone, so a `git pull`, a
+merge commit or a rebase tripped it and it then fired on every later stop,
+including read-only sessions where task-completion must not run — only
+unpushed work counts now; and widening the commit gate meant
+`git -C <other-repo> commit` was judged by *this* project's version markers.
 
 **Closed as decisions, not fixed.**
 BL-013 (run-time values) stays a documented limit; that was the owner's call in

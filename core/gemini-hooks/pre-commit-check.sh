@@ -124,7 +124,21 @@ ERRORS=""
 # which matched any dot anywhere on the line, so downstream projects with
 # Skeleton Path values like `../agentskel`, `~/.agentskel/skeleton`, or
 # `./agentskel` all triggered these checks incorrectly.
-if [ -f ".memory/CONFIG.md" ] && grep -qE '^\|[[:space:]]+Skeleton Path[[:space:]]+\|[[:space:]]+\.[[:space:]]+\|' .memory/CONFIG.md 2>/dev/null; then
+# A commit aimed at ANOTHER repository must not be judged by this project's
+# markers. v1.72.0 widened the gate above to accept `git -C <dir> commit`,
+# which made that reachable for the first time: from the skeleton root,
+# `git -C ../other-project commit` was refused with "README.md version !=
+# VERSION" about markers that have nothing to do with it.
+TARGETS_ELSEWHERE=""
+if echo "$CMD_STRUCT" | grep -qE "git[[:space:]]+(-C|--git-dir|--work-tree)[[:space:]]*=?[[:space:]]*[^[:space:];&|]+" ; then
+    TARGET_DIR=$(echo "$CMD_STRUCT" | sed -nE 's/.*git[[:space:]]+(-C|--git-dir|--work-tree)[[:space:]]*=?[[:space:]]*([^[:space:];&|]+).*/\2/p' | head -1)
+    case "$TARGET_DIR" in
+        ""|"."|"./"|"$PWD"|"$PWD/") ;;
+        *) TARGETS_ELSEWHERE=yes ;;
+    esac
+fi
+
+if [ -z "$TARGETS_ELSEWHERE" ] && [ -f ".memory/CONFIG.md" ] && grep -qE '^\|[[:space:]]+Skeleton Path[[:space:]]+\|[[:space:]]+\.[[:space:]]+\|' .memory/CONFIG.md 2>/dev/null; then
     if [ -f "VERSION" ]; then
         SKEL_VERSION=$(tr -d '[:space:]' < VERSION)
 

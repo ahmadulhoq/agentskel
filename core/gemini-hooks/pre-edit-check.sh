@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Advisory plan-gate check — non-blocking (Gemini CLI variant).
+# Plan-gate reminder (advisory) + the enforcement-file guard, which DENIES an
+# edit aimed at a hook script or a tool's hook config (Gemini CLI variant).
 # Wired via .gemini/settings.json BeforeTool hook on `replace` and `write_file`.
 #
-# Gemini contract: stdout MUST be JSON only. We allow, but inject a systemMessage
+# Gemini contract: stdout MUST be JSON only. Normally we allow and inject a systemMessage
 # so the reminder is visible in the terminal. stderr could carry logs but the
 # user-visible reminder lives in systemMessage.
 set -euo pipefail
@@ -24,7 +25,20 @@ ti = d.get("tool_input") or {}
 tf = d.get("tool_info") or {}
 print(ti.get("file_path") or ti.get("path") or ti.get("absolute_path")
       or tf.get("file_path") or tf.get("path") or d.get("file_path") or "")
-' 2>/dev/null || echo "")
+' 2>/dev/null) || TARGET="__READER_FAILED__"
+
+# If python3 is missing or raises we cannot tell which file this edit targets,
+# so the guard did not run. Say so and refuse, rather than waving it through
+# silently -- the same rule BL-012 applies on the Bash side.
+if [ "$TARGET" = "__READER_FAILED__" ]; then
+    DENY_MSG="agentskel: could not read which file this edit targets (python3 missing or failing), so the enforcement-file guard could not run. Refusing rather than allowing an unchecked edit."
+    DENY_MSG="$DENY_MSG" python3 -I -c '
+import json, os
+m = os.environ["DENY_MSG"]
+print(json.dumps({"decision": "deny", "reason": m, "systemMessage": m}))
+' 2>/dev/null || printf '{"decision":"deny","reason":"agentskel: guard could not run"}\n'
+    exit 0
+fi
 
 case "$TARGET" in
     */.claude/hooks/*|.claude/hooks/*|\
@@ -37,7 +51,7 @@ case "$TARGET" in
     */.cursor/hooks.json|.cursor/hooks.json|\
     */.windsurf/hooks.json|.windsurf/hooks.json|\
     */.codex/hooks.json|.codex/hooks.json)
-        DENY_MSG="agentskel: '$TARGET' is one of this project's enforcement files (a hook script or a tool's hook config). Editing it from inside a session can switch the guard off, so it is not allowed here. Install or update it with setup-skeleton / sync-skeleton, which copy it from the skeleton, or ask the user to make the change."
+        DENY_MSG="agentskel: '$TARGET' is one of this project's enforcement files (a hook script or a tool's hook config). Editing it from inside a session can switch the guard off, so it is not allowed here. Install or update it by COPYING it into place (cp is allowed, and is how setup-skeleton and sync-skeleton do it; in the skeleton repo itself, cp from core/<tool>-hooks/), or ask the user to make the change."
         DENY_MSG="$DENY_MSG" python3 -I -c '
 import json, os
 m = os.environ["DENY_MSG"]

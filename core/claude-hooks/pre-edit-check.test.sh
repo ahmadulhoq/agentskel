@@ -94,8 +94,24 @@ for v in "${VARIANTS[@]}"; do
     else fail=$((fail + 1)); echo "FAIL [$v: $got, want ALLOW] malformed stdin"; fi
 done
 
-# 17 expect() calls x 3 variants + 3 malformed = 54
-EXPECTED=54
+echo "== a guard that cannot run refuses, instead of waving the edit through"
+# Distinct from the malformed case above: there the reader WORKED and found no
+# path (allow). Here the reader itself cannot run, so we do not know what the
+# edit targets -- BL-012's rule, applied to this hook.
+NOPY=$(mktemp -d)
+trap 'rm -rf "$NOPY"' EXIT
+printf '#!/bin/sh\nexit 127\n' > "$NOPY/python3"
+chmod +x "$NOPY/python3"
+for v in "${VARIANTS[@]}"; do
+    out=$(hook_json "$v" "src/app.ts" | PATH="$NOPY:$PATH" bash "$CORE/$v-hooks/pre-edit-check.sh" 2>/dev/null)
+    rc=$?
+    got=$(verdict "$v" "$rc" "$out")
+    if [ "$got" = DENY ]; then pass=$((pass + 1))
+    else fail=$((fail + 1)); echo "FAIL [$v: $got, want DENY] reader broken — must not allow an unchecked edit"; fi
+done
+
+# 17 expect() calls x 3 variants + 3 malformed + 3 broken-reader = 57
+EXPECTED=57
 echo
 echo "${VARIANTS[*]}: $pass passed, $fail failed"
 ran=$((pass + fail))

@@ -413,6 +413,15 @@ case "$CMD_VERDICT" in
         # only ever caught here because this path is blunt, and the reader
         # handles it when it is working. A guard that cries wolf on ordinary
         # English is worse than one that misses a contrivance.
+        #
+        # The same prefix drops one obfuscation this path used to catch:
+        # CMD_PLAIN deletes $ { } ' \" , so `eval$IFS'rm -rf /'` collapses to
+        # `evalIFSrm -rf /` and the rm now follows a letter. Not worth chasing
+        # here: translating $ to a space instead would break `r$'m'`, and
+        # translating braces would break `{r,}m`, both of which this path is
+        # documented to catch. It is the same accepted class as BL-013 (values
+        # that only exist at run time), and it needs the reader to be broken
+        # before it matters at all.
         # The reader's own flags (it decodes $'...' and globbed command
         # words) add to this, never replace it.
         CMD_PLAIN=$(tr -d '\\"'"'"'${},' <<<"$CMD_HD")
@@ -847,18 +856,25 @@ fi
 #     files. That makes it a speed bump, not a wall: `cp /dev/null <hook>`
 #     still gets through. The point is that switching the guard off should
 #     take a deliberate, visible act, not a one-word command.
-HOOK_PATHS='(\.(claude|gemini|cursor|windsurf|codex)/hooks/[^[:space:];&|]*|\.claude/settings[^[:space:];&|]*\.json|\.gemini/settings\.json|\.(cursor|windsurf|codex)/hooks\.json)'
+# The hooks DIRECTORY counts as much as a file in it: `rm -r .claude/hooks`
+# takes the engine with it. The trailing boundary keeps a directory merely
+# named like one (`.claude/hooksfoo`) out.
+HOOK_PATHS='(\.(claude|gemini|cursor|windsurf|codex)/hooks(/[^[:space:];&|]*)?|\.claude/settings[^[:space:];&|]*\.json|\.gemini/settings\.json|\.(cursor|windsurf|codex)/hooks\.json)([[:space:]]|$|["'"'"';&|])'
 # chmod is split: making a hook executable is how it is INSTALLED (both
 # install workflows say `chmod +x .claude/hooks/run`), so only the modes that
-# take the exec bit away count as disabling it.
+# take the exec bit away count. Options may precede the mode: `chmod -R a-x`.
 CHMOD_OFF='([ugoa]*-[rw]*x[rw]*|[0-7]*[0246][0-7][0-7]|0)'
-# Matched against COMMAND, not CMD_GITFLOOR: the floor neutralises a hyphen
-# inside a word to avoid false positives on hyphenated filenames, which eats
-# exactly the modes this rule is looking for (`a-x`, `ug-x`, `go-rx`).
-if grep -qE "(^|[;&|[:space:]])([^[:space:];&|]*/)?chmod[[:space:]]+$CHMOD_OFF[[:space:]][^;&|]*$HOOK_PATHS" <<<"$COMMAND" \
-   || grep -qE "(^|[;&|[:space:]])([^[:space:];&|]*/)?(rm|mv|unlink|truncate|shred)[[:space:]][^;&|]*$HOOK_PATHS" <<<"$COMMAND" \
-   || grep -qE "(^|[;&|[:space:]])(:|true)?[[:space:]]*>[[:space:]]*[^[:space:];&|]*$HOOK_PATHS" <<<"$COMMAND"; then
-    block "this project's enforcement files (hook scripts and hook configs) must not be truncated, chmod-ed, moved or deleted from inside a session — that switches the guard off. Install or update them with setup-skeleton / sync-skeleton, which copy them from the skeleton."
+# Matched against CMD_STRUCT -- heredoc bodies and -m messages already removed,
+# hyphens still intact. Not COMMAND: that blocks a commit message or a document
+# that merely NAMES a hook path, which is the false-positive class BL-019 is
+# about. Not CMD_GITFLOOR: its hyphen-neutralising pass eats `a-x` and `ug-x`.
+if grep -qE "(^|[;&|[:space:]])([^[:space:];&|]*/)?chmod([[:space:]]+-[^[:space:]]+)*[[:space:]]+$CHMOD_OFF[[:space:]][^;&|]*$HOOK_PATHS" <<<"$CMD_STRUCT" \
+   || grep -qE "(^|[;&|[:space:]])([^[:space:];&|]*/)?(rm|mv|unlink|truncate|shred)[[:space:]][^;&|]*$HOOK_PATHS" <<<"$CMD_STRUCT" \
+   || grep -qE "(^|[;&|[:space:]])(:|true)?[[:space:]]*[0-9]?>[>|]?[[:space:]]*[^[:space:];&|]*$HOOK_PATHS" <<<"$CMD_STRUCT"; then
+    # no-override on purpose: a rule that protects the guard must not be
+    # removable by prefixing one word, or disabling the engine is a single
+    # step. The remote-delete and push-fallback blocks take the same line.
+    block "this project's enforcement files (hook scripts and hook configs) must not be truncated, chmod-ed non-executable, moved or deleted from inside a session — that switches the guard off. Install or update them with setup-skeleton / sync-skeleton, or copy them into place (cp is allowed), which is how both workflows do it." no-override
 fi
 
 # --- find with a destructive action. `Bash(find *)` is allowlisted as a search

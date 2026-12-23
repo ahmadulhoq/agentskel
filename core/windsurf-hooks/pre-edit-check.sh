@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Advisory plan-gate check (Windsurf variant).
 # Wired via .windsurf/hooks.json `pre_write_code` event.
-# Non-blocking — informational message to stderr (visible if show_output: true).
+# Plan reminder is informational (stderr, visible if show_output: true); the
+# enforcement-file guard below DENIES (exit 2) an edit aimed at a hook script
+# or a tool's hook config.
 set -euo pipefail
 
 
@@ -21,7 +23,16 @@ ti = d.get("tool_input") or {}
 tf = d.get("tool_info") or {}
 print(ti.get("file_path") or ti.get("path") or ti.get("absolute_path")
       or tf.get("file_path") or tf.get("path") or d.get("file_path") or "")
-' 2>/dev/null || echo "")
+' 2>/dev/null) || TARGET="__READER_FAILED__"
+
+# If python3 is missing or raises we cannot tell which file this edit targets,
+# so the guard did not run. Say so and refuse, rather than waving it through
+# silently -- the same rule BL-012 applies on the Bash side.
+if [ "$TARGET" = "__READER_FAILED__" ]; then
+    DENY_MSG="agentskel: could not read which file this edit targets (python3 missing or failing), so the enforcement-file guard could not run. Refusing rather than allowing an unchecked edit."
+    echo "$DENY_MSG" >&2
+    exit 2
+fi
 
 case "$TARGET" in
     */.claude/hooks/*|.claude/hooks/*|\
@@ -34,7 +45,7 @@ case "$TARGET" in
     */.cursor/hooks.json|.cursor/hooks.json|\
     */.windsurf/hooks.json|.windsurf/hooks.json|\
     */.codex/hooks.json|.codex/hooks.json)
-        DENY_MSG="agentskel: '$TARGET' is one of this project's enforcement files (a hook script or a tool's hook config). Editing it from inside a session can switch the guard off, so it is not allowed here. Install or update it with setup-skeleton / sync-skeleton, which copy it from the skeleton, or ask the user to make the change."
+        DENY_MSG="agentskel: '$TARGET' is one of this project's enforcement files (a hook script or a tool's hook config). Editing it from inside a session can switch the guard off, so it is not allowed here. Install or update it by COPYING it into place (cp is allowed, and is how setup-skeleton and sync-skeleton do it; in the skeleton repo itself, cp from core/<tool>-hooks/), or ask the user to make the change."
         echo "$DENY_MSG" >&2
         exit 2
         ;;

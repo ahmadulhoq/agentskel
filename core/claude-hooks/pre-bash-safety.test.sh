@@ -1963,6 +1963,23 @@ check BLOCKED 'chmod 644 .claude/hooks/run'
 check BLOCKED 'rm .windsurf/hooks.json'
 check BLOCKED 'rm .codex/hooks.json'
 check BLOCKED 'truncate -s 0 .claude/hooks/pre-bash-safety.sh'
+# the whole directory, not just a file in it
+check BLOCKED 'rm -r .claude/hooks'
+check BLOCKED 'mv .claude/hooks /tmp/x'
+check BLOCKED 'rm -r .gemini/hooks'
+# a flag before the mode must not defeat it
+check BLOCKED 'chmod -R a-x .claude/hooks/run'
+check BLOCKED 'chmod -v 000 .claude/hooks/run'
+# every redirect spelling that rewrites a file
+check BLOCKED 'echo x >> .claude/hooks/run'
+check BLOCKED 'echo x 1> .claude/hooks/run'
+check BLOCKED 'echo x >| .claude/hooks/run'
+# ...but NAMING a hook path is not touching it: a commit message or a document
+# that mentions one must pass, or writing the docs for this very rule is
+# refused (the BL-019 class, which this rule reintroduced before review)
+check ALLOWED 'git commit -m "docs: explain rm .claude/hooks/run"'
+check ALLOWED 'echo "never run: rm .claude/hooks/run"'
+check ALLOWED 'rm -r .claude/hooksfoo'
 # installing is not disabling
 check ALLOWED 'chmod +x .claude/hooks/run'
 check ALLOWED 'chmod u+x .claude/hooks/run'

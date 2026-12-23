@@ -907,8 +907,11 @@ behaviour changes to tell the user about, and one of them can surprise.
 
 2. **Tell the user what changes in behaviour:**
    - **Editing a hook script or a hook config is now refused** from inside a
-     session — both through Edit/Write and through `rm`, `mv`, `chmod -x` or a
-     truncating redirect in Bash. Installing is unaffected: `chmod +x` and `cp`
+     session. Through Edit/Write everywhere except Cursor (its edit hook fires
+     after the write). Through `rm`, `mv`, `chmod -x` or a truncating redirect
+     **only where the engine is wired** — which since v1.70.0 is every tool
+     except interactive Claude Code, so on a Claude-only project just the
+     Edit/Write half applies. Installing is unaffected: `chmod +x` and `cp`
      still work, which is how this very step installs them. Cursor is not
      covered for Edit/Write, because its edit hook fires after the write.
    - **A commit that carries a git global option is now checked.**
