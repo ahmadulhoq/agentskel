@@ -199,7 +199,7 @@ gh workflow run deploy.yml -r release/vX.Y.Z
 
 Once the release branch is merged back to `development` (per the repo's git flow):
 
-1. Tag the merge commit: `git tag vX.Y.Z && git push origin vX.Y.Z`
+1. Tag the merge commit with an **annotated** tag: `git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z` — a lightweight tag is invisible to `git describe` without `--tags`, and carries no date or author.
 2. Confirm the tag appears on the remote.
 
 ---
