@@ -401,15 +401,34 @@ case "$CMD_VERDICT" in
         # cover, waits for a person. Reads CMD_HD so a $( ) inside a commit
         # message is not hidden.
         # Quotes, backslashes, $ and braces removed first, so r\m, r$'m',
-        # {r,}m and {rm,-rf,y} all read as rm; and "rm" anywhere counts
-        # (-O'rm ...', rm${IFS}-rf, \nrm): this path is rare, so blunt is fine.
+        # {r,}m and {rm,-rf,y} all read as rm; and a word STARTING rm counts
+        # (rm${IFS}-rf, \nrm, ;rm).
+        #
+        # BL-019: these used to match anywhere in the line, so the fallback
+        # blocked `echo clean restore confirmed` on the rm inside "confi-rm-ed"
+        # -- and "performed", and "warm". A command with no destructive content
+        # at all was refused, which pushes an agent toward the override it is
+        # forbidden to self-approve. They now require a non-letter before the
+        # word. The trade is `-O'rm ...'`, where rm follows a letter: that was
+        # only ever caught here because this path is blunt, and the reader
+        # handles it when it is working. A guard that cries wolf on ordinary
+        # English is worse than one that misses a contrivance.
+        #
+        # The same prefix drops one obfuscation this path used to catch:
+        # CMD_PLAIN deletes $ { } ' \" , so `eval$IFS'rm -rf /'` collapses to
+        # `evalIFSrm -rf /` and the rm now follows a letter. Not worth chasing
+        # here: translating $ to a space instead would break `r$'m'`, and
+        # translating braces would break `{r,}m`, both of which this path is
+        # documented to catch. It is the same accepted class as BL-013 (values
+        # that only exist at run time), and it needs the reader to be broken
+        # before it matters at all.
         # The reader's own flags (it decodes $'...' and globbed command
         # words) add to this, never replace it.
         CMD_PLAIN=$(tr -d '\\"'"'"'${},' <<<"$CMD_HD")
         case "$CMD_VERDICT" in
             CRASH*" GIT"*) block "git while the per-command check could not run (strict fallback; may delete remote branches)" no-override ;;
         esac
-        if grep -qiE 'git.*(push|send-pack)' <<<"$CMD_PLAIN"; then
+        if grep -qiE '(^|[^a-zA-Z])git.*(push|send-pack)' <<<"$CMD_PLAIN"; then
             # A push the reader could not read may delete remote branches
             # (--delete, :branch, --mirror, --prune), which the override
             # never covers (MCU-Watchlist PR #167).
@@ -418,16 +437,16 @@ case "$CMD_VERDICT" in
         case "$CMD_VERDICT" in
             CRASH*" RM"*) block "rm while the per-command check could not run (strict fallback)" ;;
         esac
-        if grep -qi 'rm' <<<"$CMD_PLAIN"; then
+        if grep -qiE '(^|[^a-zA-Z])rm' <<<"$CMD_PLAIN"; then
             block "rm while the per-command check could not run (strict fallback)"
         fi
-        if grep -qiE 'git.*branch' <<<"$CMD_PLAIN"; then
+        if grep -qiE '(^|[^a-zA-Z])git.*branch' <<<"$CMD_PLAIN"; then
             block "git branch while the per-command check could not run (strict fallback)"
         fi
-        if grep -qiE 'git.*(reset|checkout|switch|restore|clean|worktree|stash|update-ref|read-tree|reflog|submodule|config)' <<<"$CMD_PLAIN"; then
+        if grep -qiE '(^|[^a-zA-Z])git.*(reset|checkout|switch|restore|clean|worktree|stash|update-ref|read-tree|reflog|submodule|config)' <<<"$CMD_PLAIN"; then
             block "git while the per-command check could not run (strict fallback)"
         fi
-        if grep -qiE 'find.*-(delete|exec|ok)|fd.*-(x|X|-exec)|gh.*(api|delete|remove)' <<<"$CMD_PLAIN"; then
+        if grep -qiE '(^|[^a-zA-Z])(find.*-(delete|exec|ok)|fd.*-(x|X|-exec)|gh.*(api|delete|remove))' <<<"$CMD_PLAIN"; then
             block "find / fd / gh while the per-command check could not run (strict fallback)"
         fi
         ;;
@@ -824,6 +843,38 @@ fi
 # --- Stash destruction: drop/clear cannot be recovered through the reflog UI ---
 if grep -qE "$GIT_CMD"'stash[[:space:]]+(drop|clear)([[:space:]]|$)' <<<"$CMD_GITFLOOR"; then
     block "git stash drop/clear — discards stashed work"
+fi
+
+# --- The enforcement files themselves (BL-011). An agent that can truncate
+#     pre-bash-safety.sh, chmod it away, or delete a tool's hook config can
+#     then run anything, and the Edit/Write tools never reach a Bash hook --
+#     pre-edit-check covers those for the tools whose edit hook fires first.
+#
+#     Deliberately narrow: this catches the DISABLING shapes (truncating
+#     redirect, chmod, rm, mv) and leaves `cp` alone, because copying a file
+#     into place is how setup-skeleton and sync-skeleton install these very
+#     files. That makes it a speed bump, not a wall: `cp /dev/null <hook>`
+#     still gets through. The point is that switching the guard off should
+#     take a deliberate, visible act, not a one-word command.
+# The hooks DIRECTORY counts as much as a file in it: `rm -r .claude/hooks`
+# takes the engine with it. The trailing boundary keeps a directory merely
+# named like one (`.claude/hooksfoo`) out.
+HOOK_PATHS='(\.(claude|gemini|cursor|windsurf|codex)/hooks(/[^[:space:];&|]*)?|\.claude/settings[^[:space:];&|]*\.json|\.gemini/settings\.json|\.(cursor|windsurf|codex)/hooks\.json)([[:space:]]|$|["'"'"';&|])'
+# chmod is split: making a hook executable is how it is INSTALLED (both
+# install workflows say `chmod +x .claude/hooks/run`), so only the modes that
+# take the exec bit away count. Options may precede the mode: `chmod -R a-x`.
+CHMOD_OFF='([ugoa]*-[rw]*x[rw]*|[0-7]*[0246][0-7][0-7]|0)'
+# Matched against CMD_STRUCT -- heredoc bodies and -m messages already removed,
+# hyphens still intact. Not COMMAND: that blocks a commit message or a document
+# that merely NAMES a hook path, which is the false-positive class BL-019 is
+# about. Not CMD_GITFLOOR: its hyphen-neutralising pass eats `a-x` and `ug-x`.
+if grep -qE "(^|[;&|[:space:]])([^[:space:];&|]*/)?chmod([[:space:]]+-[^[:space:]]+)*[[:space:]]+$CHMOD_OFF[[:space:]][^;&|]*$HOOK_PATHS" <<<"$CMD_STRUCT" \
+   || grep -qE "(^|[;&|[:space:]])([^[:space:];&|]*/)?(rm|mv|unlink|truncate|shred)[[:space:]][^;&|]*$HOOK_PATHS" <<<"$CMD_STRUCT" \
+   || grep -qE "(^|[;&|[:space:]])(:|true)?[[:space:]]*[0-9]?>[>|]?[[:space:]]*[^[:space:];&|]*$HOOK_PATHS" <<<"$CMD_STRUCT"; then
+    # no-override on purpose: a rule that protects the guard must not be
+    # removable by prefixing one word, or disabling the engine is a single
+    # step. The remote-delete and push-fallback blocks take the same line.
+    block "this project's enforcement files (hook scripts and hook configs) must not be truncated, chmod-ed non-executable, moved or deleted from inside a session — that switches the guard off. Install or update them with setup-skeleton / sync-skeleton, or copy them into place (cp is allowed), which is how both workflows do it." no-override
 fi
 
 # --- find with a destructive action. `Bash(find *)` is allowlisted as a search

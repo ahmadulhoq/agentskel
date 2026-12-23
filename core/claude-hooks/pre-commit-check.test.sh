@@ -223,6 +223,17 @@ printf '> Corresponds to: agentskel v1.0.0\n' > "$MAIN/MASTER_PLAN.md"
 g "$MAIN" add VERSION README.md MASTER_PLAN.md; g "$MAIN" commit -m "skeleton markers"
 printf '# x\n**v0.9.0** — see CHANGELOG\n' > "$MAIN/README.md"; g "$MAIN" add README.md
 expect BLOCK "control: the project IS checked while its markers disagree" "$MAIN" 'git commit -m "probe"'
+# BL-021: a git global option, or a path-qualified git, used to skip the gate
+# below the description check -- so these forms reached NONE of the structural
+# checks. v1.68.0 widened the config matcher for them; this inner gate was
+# missed. `commit-tree` must still not match.
+expect BLOCK "git -C <dir> commit reaches the structural checks" "$MAIN" "git -C $MAIN commit -m \"probe\""
+expect BLOCK "git -c <cfg> commit reaches them too" "$MAIN" 'git -c user.name=a commit -am "probe"'
+expect BLOCK "git --no-pager commit reaches them too" "$MAIN" 'git --no-pager commit -m "probe"'
+expect ALLOW "git commit-tree is not a commit" "$MAIN" 'git commit-tree HEAD^{tree} -m "probe"'
+# ...but a commit aimed at ANOTHER repository must not be judged by this
+# project's markers. Widening the gate made this reachable for the first time.
+expect ALLOW "git -C <other repo> commit is not judged by this project" "$MAIN" "git -C $WT commit -m \"probe\""
 expect ALLOW "memory commit (cd .memory) skipped despite the project failing" "$MAIN" 'cd .memory && git commit -m "agent: x"'
 expect ALLOW "memory commit (git -C .memory) skipped despite the project failing" "$MAIN" 'git -C .memory commit -m "agent: x"'
 expect ALLOW "memory commit (absolute cd) skipped despite the project failing" "$MAIN" "cd $MEM && git commit -m \"agent: x\""

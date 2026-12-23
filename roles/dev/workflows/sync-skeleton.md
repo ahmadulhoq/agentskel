@@ -891,6 +891,51 @@ Include the project-file changes in the Step 6 commit; the Skeleton Version bump
 
 ---
 
+## Step 5r — Migration: → v1.72.0 (backlog sweep: seven guard defects)
+
+**Skip this step if the project is already on skeleton v1.72.0+.**
+
+Every fix in this release lives in a hook *script*, which Step 4's "Refresh
+enforcement hooks" table already re-copies for each tool in Supported Tools. So
+there is no new file to install and nothing to hand-edit — but there are
+behaviour changes to tell the user about, and one of them can surprise.
+
+1. **Confirm the refresh actually ran** for every tool in Supported Tools:
+   `pre-bash-safety.sh` (and each tool's wrapper), `pre-commit-check.sh`,
+   `pre-edit-check.sh` and `stop-verify.sh` must match the skeleton. `diff` each
+   one; a project that skipped Step 4 gets none of this.
+
+2. **Tell the user what changes in behaviour:**
+   - **Editing a hook script or a hook config is now refused** from inside a
+     session. Through Edit/Write everywhere except Cursor (its edit hook fires
+     after the write). Through `rm`, `mv`, `chmod -x` or a truncating redirect
+     **only where the engine is wired** — which since v1.70.0 is every tool
+     except interactive Claude Code, so on a Claude-only project just the
+     Edit/Write half applies. Installing is unaffected: `chmod +x` and `cp`
+     still work, which is how this very step installs them. Cursor is not
+     covered for Edit/Write, because its edit hook fires after the write.
+   - **A commit that carries a git global option is now checked.**
+     `git -C <dir> commit`, `git -c x=y commit` and a path-qualified
+     `/usr/bin/git commit` previously skipped the skeleton VERSION/README
+     checks. A project whose markers disagree will start seeing those blocks
+     on commands that used to pass.
+   - **A new, non-blocking stop notice** appears when the newest project commit
+     is newer than the newest `.memory/CHANGELOG.md` commit. It never blocks.
+   - **Fewer false blocks.** When the command reader cannot run, the fallback no
+     longer matches a destructive word inside an ordinary one — `confirmed`,
+     `performed` and `warm` used to be refused.
+
+3. **A crashed rule engine now blocks** instead of allowing, in the four
+   non-Claude tools. If a project has a flaky `python3` in its agent
+   environment, that surfaces here as blocks rather than as silence. Fix the
+   environment; do not re-disable the check.
+
+4. **Restart the AI tool** so the changed hook scripts are picked up.
+
+Include the project-file changes in the Step 6 commit; the Skeleton Version bump goes in the Step 5 memory commit.
+
+---
+
 ## Step 5x — Adding New Migration Steps
 
 When a breaking skeleton version requires project-level migration, add a new

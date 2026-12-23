@@ -47,4 +47,14 @@ MSG=$(printf '%s' "$ENGINE_INPUT" | AGENTSKEL_NO_ASK=1 bash "$ENGINE" 2>&1 >/dev
 if [ "$rc" -eq 2 ]; then
     block "$MSG"
 fi
+
+# The engine answers 0 (allow) or 2 (block) and nothing else. Any other
+# status means it did not finish -- killed, out of memory, python3 missing,
+# a syntax error introduced by a bad edit -- and treating that as "allow" is
+# the fail-open BL-012 describes: the guard turns itself off exactly when it
+# is broken, silently. Claude Code expresses this as onFailure=block; these
+# tools have no such key, so the wrapper decides.
+if [ "$rc" -ne 0 ]; then
+    block "agentskel pre-bash-safety: rule engine exited $rc (it answers only 0 or 2), so the command was not checked. Blocking rather than allowing it unchecked. Output: ${MSG:-(none)}"
+fi
 allow

@@ -57,7 +57,15 @@ esac
 # EXIT EARLY if this is NOT a git commit command.
 # Match: `git commit`, `git commit -m ...`, `cd X && git commit ...`
 # Don't match: `git log`, `git status`, `git commit-tree`, etc.
-if ! echo "$COMMAND" | grep -qE '(^|[;&|[:space:]])git[[:space:]]+commit([[:space:]]|$)'; then
+# The same `git` prefix pre-bash-safety uses (its GIT_CMD), so a global
+# option or a path-qualified git cannot slip past this gate: `git -C <dir>
+# commit`, `git -c user.name=x commit`, `/usr/bin/git commit`. Before
+# v1.72.0 this matched only a bare `git commit`, so every one of those
+# skipped the structural checks below while the description check -- which
+# runs earlier and parses the command itself -- still saw them (BL-021).
+# `commit` must end the word: `git commit-tree` is a different command.
+GIT_COMMIT_RE='(^|[^A-Za-z0-9_.-])([^[:space:];&|]*/)?[Gg][Ii][Tt]([[:space:]]+((-[Cc]|--(git[-_]dir|work[-_]tree|namespace|exec[-_]path|config[-_]env|super[-_]prefix|attr[-_]source|list[-_]cmds|shallow[-_]file))[[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+commit([[:space:]]|$)'
+if ! echo "$COMMAND" | grep -qE "$GIT_COMMIT_RE"; then
     exit 0
 fi
 
@@ -112,7 +120,21 @@ ERRORS=""
 # which matched any dot anywhere on the line, so downstream projects with
 # Skeleton Path values like `../agentskel`, `~/.agentskel/skeleton`, or
 # `./agentskel` all triggered these checks incorrectly.
-if [ -f ".memory/CONFIG.md" ] && grep -qE '^\|[[:space:]]+Skeleton Path[[:space:]]+\|[[:space:]]+\.[[:space:]]+\|' .memory/CONFIG.md 2>/dev/null; then
+# A commit aimed at ANOTHER repository must not be judged by this project's
+# markers. v1.72.0 widened the gate above to accept `git -C <dir> commit`,
+# which made that reachable for the first time: from the skeleton root,
+# `git -C ../other-project commit` was refused with "README.md version !=
+# VERSION" about markers that have nothing to do with it.
+TARGETS_ELSEWHERE=""
+if echo "$CMD_STRUCT" | grep -qE "git[[:space:]]+(-C|--git-dir|--work-tree)[[:space:]]*=?[[:space:]]*[^[:space:];&|]+" ; then
+    TARGET_DIR=$(echo "$CMD_STRUCT" | sed -nE 's/.*git[[:space:]]+(-C|--git-dir|--work-tree)[[:space:]]*=?[[:space:]]*([^[:space:];&|]+).*/\2/p' | head -1)
+    case "$TARGET_DIR" in
+        ""|"."|"./"|"$PWD"|"$PWD/") ;;
+        *) TARGETS_ELSEWHERE=yes ;;
+    esac
+fi
+
+if [ -z "$TARGETS_ELSEWHERE" ] && [ -f ".memory/CONFIG.md" ] && grep -qE '^\|[[:space:]]+Skeleton Path[[:space:]]+\|[[:space:]]+\.[[:space:]]+\|' .memory/CONFIG.md 2>/dev/null; then
     if [ -f "VERSION" ]; then
         SKEL_VERSION=$(tr -d '[:space:]' < VERSION)
 
