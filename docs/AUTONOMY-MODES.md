@@ -145,6 +145,7 @@ while every spelling of the destructive forms is still caught. If the reader can
   - a command name from a substitution or variable (`$(command -v git) reset --hard`, `${GIT:-git} …`);
   - arguments read from stdin (`… | xargs git push origin`, `parallel git ::: …`);
   - a shell alias or function that wraps a command (`f(){ git reset "$@"; }; f --hard`).
+- **Naming a hook path in a bare quoted argument blocks** (BL-011, v1.72.0). The enforcement-file rule is a pattern match, not the per-command reader, so it cannot tell `rm .claude/hooks/run` from `echo "never run: rm .claude/hooks/run"`. Heredoc bodies and `-m` messages are stripped before it runs, so documentation and commit messages pass; a bare `echo "…"` does not. It blocks rather than allows, and the block is `no-override`, so write such prose in a heredoc or through the Edit tool.
 - **The strict fallback reads words, not shapes** (BL-019, v1.72.0). When the per-command reader cannot run, the engine falls back to blunt matching, and that matching now requires a non-letter before `rm`/`git`/`gh` — otherwise it refused `echo clean restore confirmed`. Two shapes are given up with it, both needing the reader to be broken first: `-O'rm …'` and `eval$IFS'rm …'`, where the word is glued to a letter once quoting is stripped.
 - **A nested repository is judged by the outer project** (BL-022, accepted v1.72.0). The
   walk-up stops at the first ancestor holding `<tool>/hooks/run`, with no check that it

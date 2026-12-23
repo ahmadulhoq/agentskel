@@ -102,6 +102,14 @@ the rule protecting the guard was itself overridable — one prefixed word
 deleted the engine. It takes `no-override` now, as the remote-delete block
 does. Eleven cases pin all of it.
 
+One limit the correction did not remove, now documented: the rule is a
+pattern match, not the per-command reader, so it cannot tell
+`rm .claude/hooks/run` from `echo "never run: rm .claude/hooks/run"`.
+Heredoc bodies and `-m` messages are stripped before it runs — the two
+ways prose like that is normally written — but a bare quoted argument is
+not. It blocks rather than allows, and the block is `no-override`, so the
+escape is a heredoc or the Edit tool, not the override.
+
 Three more from the same pass: the Edit/Write guard failed open when its own
 reader could not run (BL-012's rule, not applied to the hook this release
 added); the BL-004 notice compared HEAD's timestamp alone, so a `git pull`, a

@@ -1978,7 +1978,12 @@ check BLOCKED 'echo x >| .claude/hooks/run'
 # that mentions one must pass, or writing the docs for this very rule is
 # refused (the BL-019 class, which this rule reintroduced before review)
 check ALLOWED 'git commit -m "docs: explain rm .claude/hooks/run"'
-check ALLOWED 'echo "never run: rm .claude/hooks/run"'
+# ...but only where the engine already removes prose. Heredoc bodies and -m
+# messages are stripped before this rule sees the command; a bare quoted
+# argument is not, because these greps have no quote awareness. Naming a hook
+# path inside `echo "..."` therefore blocks. Fail-safe, and the two ways you
+# would normally write such prose (a heredoc, a commit message) both pass.
+check BLOCKED 'echo "never run: rm .claude/hooks/run"'
 check ALLOWED 'rm -r .claude/hooksfoo'
 # installing is not disabling
 check ALLOWED 'chmod +x .claude/hooks/run'
