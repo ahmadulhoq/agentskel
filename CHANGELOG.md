@@ -4,6 +4,27 @@
      Format: ## [DATE] — [Short Description]
      Include: what changed, why, files affected, any risks. -->
 
+## 2026-12-23 — Release tags: v1.72.0 tagged, the first tag this repo has had
+
+agentskel ships a `cut-release` workflow telling downstream projects to tag the
+merge commit (`.agents/workflows/cut-release.md`, step 202), but the repo had
+never tagged itself: `git ls-remote --tags origin` was empty for every release
+through v1.72.0. Nothing was broken by it — version tracking runs off VERSION +
+CHANGELOG, which is what `check-skeleton` and `sync-skeleton` read — but
+`git describe --tags` failed here, that same workflow's "changes since the last
+release tag" step could not run in this repo, and downstream projects had no tag
+to pin to.
+
+Done: annotated tag `v1.72.0` on 5263a9d (the PR #66 merge commit), pushed to
+origin. Annotated rather than the lightweight tag the workflow's example shows,
+so `git describe` finds it with or without `--tags`.
+
+Not done: v1.0 through v1.71.0 remain untagged. Backfill is possible — each
+release's merge commit is identifiable from this CHANGELOG — but it was not
+asked for, and backdated tags on old commits buy little.
+
+Files changed: none. External side effect only (one tag ref on origin).
+
 ## 2026-12-22 — v1.72.0: backlog sweep, seven guard defects + three accepted limits
 
 The owner asked for the whole backlog. Triaged first: five of eleven items
